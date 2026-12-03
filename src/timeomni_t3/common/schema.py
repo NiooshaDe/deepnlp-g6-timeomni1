@@ -188,7 +188,7 @@ class Question(_Strict):
         question_id: Unique within one file, e.g. ``1_causality_discovery_test``. Kept by every
             sample, transform and conversion so conditions can be paired.
         problem: User message: series written as ``[v1, v2, …]`` + context + question +
-            options A–D (choice tasks).
+            option letters A, B, … (choice tasks; as many as the question has).
         response: Gold answer as a string: a letter (``"B"``) for choice tasks, a list
             (``"[30, 20, 20]"``) for event-aware forecasting.
         task_type: One of the four TimeOmni task names.

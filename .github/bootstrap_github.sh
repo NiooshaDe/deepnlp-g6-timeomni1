@@ -113,7 +113,7 @@ EXT_B_ANALYSIS='
 - Compare with the benchmark'"'"'s published results.
 - Breakdown by the benchmark'"'"'s own question types (`source_category`).
 - Paired tests between conditions (zero-shot vs few-shot vs no-numbers) with `t3-stats`.
-- No-numbers accuracy vs random guessing (25% for 4 options).
+- No-numbers accuracy vs two baselines: chance (the average of 1/number of options over the questions: 25% only when every question has 4 options) and the most-common-letter baseline (always answering the most frequent gold letter).
 - Error types from ~30 wrong answers.'
 
 # ---------------------------------------------------------------- issues
@@ -237,7 +237,7 @@ issue "P1-06 · Extension B: TSAQA feasibility check" "extension-B" "$M1" "$NIOO
 Benchmark: TSAQA, Hugging Face `TSAQA/TSAQA-Benchmark`.
 
 - [ ] Download it (into `data/raw/tsaqa/`, gitignored) and check the license.
-- [ ] Check the format: multiple choice, or convertible to A–D options?
+- [ ] Check the format: multiple choice (how many options per question: 3, 4, 6…?), or convertible to lettered options? The scorer accepts any letter (A, B, …), not only A–D.
 - [ ] Count the questions and list the benchmark's categories.
 - [ ] Check whether the TSAQA paper already reports TimeOmni-1 results.
 - [ ] Post a go/no-go to the team. If no-go, pick a backup (CONTRIBUTING.md › Shared conventions).
@@ -249,7 +249,7 @@ issue "P1-07 · Extension B: TSAQA conversion and test run" "extension-B" "$M2" 
 
 Stub: `src/timeomni_t3/nioosha/tsaqa.py` (`convert`, `build_few_shot`). Run: `t3-convert --config configs/e5_tsaqa.yaml`.
 
-- [ ] Conversion script into TimeOmni JSON: `problem` (series as `[v1, v2, …]` + context + question + options A–D), `system` (TimeOmni's exact system prompt), `response` (gold letter), `task_type` (a TimeOmni task name), `domain`. Keep the benchmark's category in `source_category`.
+- [ ] Conversion script into TimeOmni JSON: `problem` (series as `[v1, v2, …]` + context + question + options A, B, … as many as the question has), `system` (TimeOmni's exact system prompt), `response` (gold letter), `task_type` (a TimeOmni task name), `domain`. Keep the benchmark's category in `source_category`.
 - [ ] Check 10 converted questions by eye: gold letter right, series written like TimeOmni's.
 - [ ] Sample ~300–400 questions with a fixed seed, stratified by the benchmark's categories; commit the id list in `data/splits/`.
 - [ ] Build the few-shot prompts: 3 solved examples from the same benchmark, from a pool that never overlaps the evaluated questions. Decide whether the examples include reasoning or only answers (`condition.few_shot_with_reasoning`).
@@ -296,7 +296,7 @@ Stubs: `src/timeomni_t3/parsa/testset_analysis.py` (`analyse`), `src/timeomni_t3
 
 - [ ] Domains per task and split (15 in the data vs 10 in the paper?).
 - [ ] Question lengths in tokens (Qwen tokenizer) per task and split; how many come close to the 4,096-token limit.
-- [ ] Answer-letter balance (A–D) per task.
+- [ ] Answer-letter balance per task (A, B, …), the number of options per question, and the most common gold letter (needed for the most-common-letter baseline).
 - [ ] ID vs OOD differences.
 - [ ] Write a reusable parser that finds the series, context, question and options inside `problem` (used again in P2-02).
 
@@ -351,7 +351,7 @@ Config: `configs/e2_no_numbers.yaml` (E2; `--set condition.level=none` for level
 
 - [ ] Run both levels (half, none) × 2 models on the Tasks 1, 2, 4 part of the shared sample (450 questions).
 - [ ] Score and add rows to the results CSV (`t3-score`).
-- [ ] Compare with random guessing (25%) and with base Qwen.
+- [ ] Compare with chance (the average of 1/number of options over the questions: 25% only when every question has 4 options) and the most-common-letter baseline (always answering the most frequent gold letter), and with base Qwen.
 - [ ] Analysis: Extension A analysis checklist (below).
 
 **Done when:** rows are in the CSV, and the analysis notes and figure are in `notes/parsa/`.
@@ -362,9 +362,10 @@ issue "P2-06 · Extension B: TSRBench feasibility check" "extension-B" "$M1" "$P
 Benchmark: TSRBench (arXiv 2601.18744).
 
 - [ ] Find the data and check that it can be downloaded (into `data/raw/tsrbench/`, gitignored), and the license.
-- [ ] Check the format: multiple choice, or convertible to A–D options? It is multi-modal, so identify the questions that use only series and text.
+- [ ] Check the format: multiple choice (how many options per question: 3, 4, 6…?), or convertible to lettered options? The scorer accepts any letter (A, B, …), not only A–D. It is multi-modal, so identify the questions that use only series and text.
 - [ ] Count the usable questions and list the benchmark's categories.
 - [ ] Check whether the TSRBench paper already reports TimeOmni-1 results.
+- [ ] Check overlap with data we must not evaluate on. TSRBench includes 4 tasks taken from TimeSeriesExam, which is excluded (already in the TimeOmni-1 paper's Appendix K): drop those questions. Some questions use CausalRivers: check whether it is also in TimeOmni-1's training data (Task 2, Causality Discovery). Record a named reason and a count for every dropped question.
 - [ ] Post a go/no-go to the team. If no-go, pick a backup (CONTRIBUTING.md › Shared conventions).
 
 **Done when:** a short go/no-go note is in `notes/parsa/`.
@@ -461,7 +462,7 @@ issue "P3-05 · Extension B: ChatTS evaluation sets feasibility check" "extensio
 Benchmark: ChatTS evaluation sets (VLDB 2025, arXiv 2412.03104, released on GitHub).
 
 - [ ] Download them (into `data/raw/chatts/`, gitignored) and check the license.
-- [ ] Check the format: multiple choice, or convertible to A–D options?
+- [ ] Check the format: multiple choice (how many options per question: 3, 4, 6…?), or convertible to lettered options? The scorer accepts any letter (A, B, …), not only A–D.
 - [ ] Count the questions and list the categories.
 - [ ] Check whether the ChatTS paper or repo already reports TimeOmni-1 results.
 - [ ] Post a go/no-go to the team. If no-go, pick a backup (CONTRIBUTING.md › Shared conventions).
@@ -548,7 +549,7 @@ issue "P4-04 · Extension B: MMTS-Bench feasibility check" "extension-B" "$M1" "
 Benchmark: MMTS-Bench (KDD 2026, arXiv 2602.08588; anonymous repo).
 
 - [ ] Find the data and check that it can be downloaded (into `data/raw/mmts_bench/`, gitignored), and the license.
-- [ ] Check the format: multiple choice, or convertible to A–D options?
+- [ ] Check the format: multiple choice (how many options per question: 3, 4, 6…?), or convertible to lettered options? The scorer accepts any letter (A, B, …), not only A–D.
 - [ ] Count the questions and list the benchmark's categories.
 - [ ] Check whether the MMTS-Bench paper already reports TimeOmni-1 results.
 - [ ] Post a go/no-go to the team. If no-go, pick a backup (CONTRIBUTING.md › Shared conventions).
