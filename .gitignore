@@ -1,0 +1,85 @@
+# One block list, used in three layers that must stay identical:
+#   .gitignore  ·  .pre-commit-config.yaml (local "language: fail" hooks)  ·  tests/test_repo_hygiene.py
+# The hooks and the test are case-insensitive. git is case-sensitive on Linux, so the
+# patterns below spell out both cases with [Aa] brackets.
+
+# --- Local only: AI-assistant context and the team's planning notes ---
+[Cc][Ll][Aa][Uu][Dd][Ee].[Mm][Dd]
+[Cc][Ll][Aa][Uu][Dd][Ee].[Ll][Oo][Cc][Aa][Ll].[Mm][Dd]
+.[Cc][Ll][Aa][Uu][Dd][Ee]/
+/[Pp][Ll][Aa][Nn]/
+
+# --- Data: never commit test sets, benchmark copies or derived question files (licensing) ---
+/data/raw/
+/data/questions/
+/data/processed/
+/third_party/TimeOmni-1/data/
+/third_party/TimeOmni-1/answer/
+.hf/
+.cache/
+*.[Jj][Ss][Oo][Nn]
+*.[Jj][Ss][Oo][Nn][Ll]
+*.[Cc][Ss][Vv]
+*.[Tt][Ss][Vv]
+*.[Pp][Aa][Rr][Qq][Uu][Ee][Tt]
+*.[Aa][Rr][Rr][Oo][Ww]
+*.[Ff][Ee][Aa][Tt][Hh][Ee][Rr]
+*.[Xx][Ll][Ss]
+*.[Xx][Ll][Ss][Xx]
+*.[Pp][Kk][Ll]
+*.[Pp][Ii][Cc][Kk][Ll][Ee]
+*.[Nn][Pp][Yy]
+*.[Nn][Pp][Zz]
+*.[Hh]5
+*.[Hh][Dd][Ff]5
+*.[Dd][Bb]
+*.[Ss][Qq][Ll][Ii][Tt][Ee]
+*.[Ss][Qq][Ll][Ii][Tt][Ee]3
+# the shared results table is the one data file that is committed
+!/results/results.csv
+
+# --- Outputs: model answers and scores live in outputs/ or on the shared Drive ---
+/outputs/**
+!/outputs/.gitkeep
+
+# --- Model files (checkpoints stay on the Hugging Face Hub / in the HF cache) ---
+*.[Ss][Aa][Ff][Ee][Tt][Ee][Nn][Ss][Oo][Rr][Ss]
+*.[Bb][Ii][Nn]
+*.[Pp][Tt]
+*.[Pp][Tt][Hh]
+*.[Cc][Kk][Pp][Tt]
+*.[Gg][Gg][Uu][Ff]
+*.[Oo][Nn][Nn][Xx]
+
+# --- Papers are copyrighted: PDFs only under report/ ---
+*.[Pp][Dd][Ff]
+!/report/**/*.[Pp][Dd][Ff]
+
+# --- Secrets ---
+.[Ee][Nn][Vv]
+.[Ee][Nn][Vv].*
+!.env.example
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+# uv run writes this lock (2+ MB, mostly the GPU stack). We install with `uv pip install -e`, so it is not used.
+uv.lock
+.ipynb_checkpoints/
+
+# --- OS / editors ---
+.DS_Store
+.idea/
+.vscode/

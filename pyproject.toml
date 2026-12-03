@@ -1,0 +1,96 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "timeomni-t3"
+version = "0.1.0"
+description = "Reproducing and extending TimeOmni-1 (time-series reasoning with LLMs): Deep NLP project T3, PoliTo 2026/27."
+readme = "README.md"
+license = "Apache-2.0"
+# Lowest version the team runs (upstream TimeOmni-1 uses 3.10). No upper bound: Colab and
+# Kaggle choose their own Python, and an upper bound would make `pip install -e .` refuse.
+requires-python = ">=3.10"
+authors = [{ name = "Deep NLP 2026/27 T3 team (Nioosha, Parsa, Erfaneh, Hamidreza)" }]
+dependencies = [
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
+    "numpy>=1.26",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+# Upstream TimeOmni-1 inference stack (t3-infer). Needs an NVIDIA GPU: Colab L4 or better.
+infer = [
+    "torch",
+    "accelerate",
+    "transformers>=5.6.0",
+    "vllm>=0.19.0; sys_platform == 'linux'",
+    "ninja",
+    "tqdm",
+    "huggingface_hub",
+]
+# Statistics, test-set analysis and figures (t3-stats, notes/, report/figures/).
+analysis = ["scipy>=1.13", "pandas>=2.2", "matplotlib>=3.8"]
+# Downloading the Extension B benchmarks.
+bench = ["datasets>=3.0", "huggingface_hub"]
+dev = [
+    "ruff>=0.8",
+    "pytest>=8.3",
+    "pytest-cov>=5.0",
+    "mypy>=1.13",
+    "types-PyYAML",
+    "pre-commit>=4.0",
+]
+
+[project.scripts]
+t3-sample = "timeomni_t3.cli:sample_main"
+t3-transform = "timeomni_t3.cli:transform_main"
+t3-convert = "timeomni_t3.cli:convert_main"
+t3-infer = "timeomni_t3.cli:infer_main"
+t3-score = "timeomni_t3.cli:score_main"
+t3-stats = "timeomni_t3.cli:stats_main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/timeomni_t3"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-exclude = ["notebooks", "third_party"]
+
+[tool.ruff.lint]
+# E/F/W pycodestyle + pyflakes, I imports, B bugbear, UP pyupgrade, SIM simplify, RUF ruff,
+# BLE blind `except Exception`, C4 comprehensions, PIE misc, PT pytest style, RET returns,
+# PGH blanket `# noqa` / `# type: ignore`, ISC implicit string concatenation.
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "BLE", "C4", "PIE", "PT", "RET", "PGH", "ISC"]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # allow typographic dashes and quotes in text
+    "PT018",  # `assert a and b` is fine in tests
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Strict: unknown markers / config keys are errors, an xfail that passes is an error,
+# and every warning (e.g. a deprecation) fails the test.
+addopts = "-ra --strict-markers --strict-config"
+xfail_strict = true
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["timeomni_t3"]
+branch = true
+
+[tool.coverage.report]
+# CI fails if test coverage of src/ drops below this. New code needs tests.
+fail_under = 85
+show_missing = true
+skip_covered = true
+
+[tool.mypy]
+# Type checking of src/ (tests are not type-checked). `strict` catches wrong argument types,
+# missing return values and functions without type hints.
+python_version = "3.10"
+files = ["src"]
+strict = true
+plugins = ["pydantic.mypy"]

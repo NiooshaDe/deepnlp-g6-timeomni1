@@ -1,0 +1,27 @@
+# E4 – Extension A: Shuffle the time order: reorder 50 % (p50) or 100 % (p100) of the positions in each series,
+# two seeds per level.
+# Owner: Hamidreza (P4-02 / P4-03). Shared 600-question stratified sample (75 per task × split), both models.
+# The "original" condition is read from the E0 outputs for the same ids; it is not re-run.
+# Other runs: --set condition.level=p100, --set condition.seed=43. Test run first: --set inference.limit=20
+experiment:
+  id: E4
+  name: shuffle_order
+  seed: 42
+  person: hamidreza
+
+data:
+  benchmark: timeomni
+  splits: [id, ood]
+  sample: stratified
+  per_task_split: 75
+
+condition:
+  extension: A
+  name: shuffle_order
+  level: p50
+  seed: 42
+  shuffle_mode: same              # or independent (multi-series questions); see notes
+
+inference:
+  max_model_len: 4096
+  batch_size: 8

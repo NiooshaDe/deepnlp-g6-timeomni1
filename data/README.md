@@ -1,0 +1,55 @@
+# data/
+
+Only scripts, documentation and **id lists** (`data/splits/`) are committed. Everything else is gitignored:
+
+```
+data/raw/timeomni/            official test set, upstream file names                 – gitignored
+data/raw/<benchmark>/         Extension B downloads (tsaqa, tsrbench, chatts, mmts_bench) – gitignored
+data/questions/               samples, transformed copies, converted benchmarks (JSON)  – gitignored
+data/splits/                  id lists, one <split>:<question_id> per line             – COMMITTED
+```
+
+A sample is committed as an **id list**. Question files are rebuilt from it, so everyone runs every condition on the same questions without committing data. See `src/timeomni_t3/common/paths.py` for every file name.
+
+## Datasets
+
+| Dataset | Content | Size | Fields | Where to get it (owner) |
+|---|---|---|---|---|
+| TimeOmni-1 testbed | 4 tasks, ID + OOD test sets | 4,054 questions (1,606 ID / 2,448 OOD), 8.6 MB | `question_id, problem, response, task_type, domain, system` | HF `anton-hugging/timeomni-1-testbed` (MIT): `bash data/download_timeomni.sh` (Nioosha) |
+| TSAQA | time-series QA | TODO(Nioosha) | TODO | HF `TSAQA/TSAQA-Benchmark` (Nioosha, P1-06) |
+| TSRBench | multi-modal time-series reasoning | TODO(Parsa) | TODO | arXiv 2601.18744, check availability (Parsa, P2-06) |
+| ChatTS evaluation sets | time-series QA (VLDB 2025) | TODO(Erfaneh) | TODO | arXiv 2412.03104, GitHub release (Erfaneh, P3-05) |
+| MMTS-Bench | multi-modal time-series QA (KDD 2026) | TODO(Hamidreza) | TODO | arXiv 2602.08588, anonymous repo (Hamidreza, P4-04) |
+
+Questions per task in the official test set:
+
+| Task | `task_type` | ID | OOD | Gold `response` |
+|---|---|---|---|---|
+| 1 Scenario Understanding | `scenario_understanding` | 200 | 899 | letter, e.g. `"B"` |
+| 2 Causality Discovery | `causality_discovery` | 800 | 800 | letter |
+| 3 Event-aware Forecasting | `event_aware_forecasting` | 418 | 476 | list as text, e.g. `"[30, 20, 20]"` |
+| 4 Decision Making | `decision_making` | 188 | 273 | letter |
+
+ID = in-distribution (same kind of data as training) · OOD = out-of-distribution (new regions, buildings, domains). Question ids (`1_causality_discovery_test`) repeat between the ID and OOD files, so the split is always part of a file name and of the join key.
+
+## Samples and leakage rules
+
+- **Extension A:** one shared stratified sample, 75 questions per task × split = 600, seed 42 (`t3-sample`, Erfaneh). The ids are committed as `data/splits/timeomni_stratified75_seed42.txt`; teammates rebuild the question files with `t3-sample --config configs/e1_no_reasoning.yaml --rebuild`.
+- **The "original" condition** is the reproduction output (E0) for the same ids. It is never re-run.
+- **Extension B:** ~350 questions per benchmark, fixed seed, stratified by the benchmark's own categories. Ids are committed as `data/splits/<benchmark>_test_seed42.txt`.
+- **Few-shot examples** come from a pool that is split off *before* sampling and never overlaps the evaluated questions. If a benchmark asks several questions about the same series, keep each series on one side of that split.
+- Every question a transform or conversion cannot handle is dropped **with a named reason and a count** (logged and written in the owner's notes).
+
+## Licensing
+
+The TimeOmni-1 testbed is MIT. Each new benchmark has its own terms: check them in the feasibility issue. Downloaded or converted copies are **never committed** (enforced by `.gitignore`, the pre-commit hooks and `tests/test_repo_hygiene.py`).
+
+## Pipeline
+
+```bash
+git submodule update --init third_party/TimeOmni-1   # upstream code, pinned
+uv pip install -e ".[infer]"                         # huggingface_hub (+ vLLM on a GPU machine)
+bash data/download_timeomni.sh                       # → data/raw/timeomni/
+t3-sample  --config configs/e1_no_reasoning.yaml --rebuild   # shared sample from committed ids
+t3-convert --config configs/e5_tsaqa.yaml                    # Extension B benchmark → questions
+```

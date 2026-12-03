@@ -1,0 +1,72 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]
+      - id: check-ast                         # Python files must parse
+      - id: check-case-conflict               # Foo.py vs foo.py breaks on macOS / Windows
+      - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
+      - id: debug-statements                  # leftover breakpoint() / pdb
+      - id: mixed-line-ending
+        args: ["--fix=lf"]
+      - id: name-tests-test                   # tests/ files must be named test_*.py
+        args: ["--pytest-test-first"]
+      - id: no-commit-to-branch               # never commit on main locally (CI skips it)
+        args: ["--branch", "main"]
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.10.0.1
+    hooks:
+      - id: shellcheck                        # bugs in data/*.sh and .github/*.sh
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.6
+    hooks:
+      - id: ruff
+        args: ["--fix"]
+      - id: ruff-format
+
+  # The block list. .gitignore and tests/test_repo_hygiene.py must match these hooks:
+  # the test reads `files` / `exclude` from here and checks them against .gitignore.
+  - repo: local
+    hooks:
+      - id: no-local-context
+        name: "Block local AI-assistant context and planning notes"
+        language: fail
+        entry: "CLAUDE.md, CLAUDE.local.md, .claude/ and plan/ stay on your machine. Copy what others need into README / CONTRIBUTING instead."
+        files: '(?i)((^|/)claude(\.local)?\.md$|(^|/)\.claude/|^plan/)'
+      - id: no-data-dirs
+        name: "Block data, question, output and cache folders"
+        language: fail
+        entry: "Files under data/raw, data/questions, data/processed, outputs/, the upstream data/answer folders and .hf/.cache must not be committed. Commit id lists in data/splits/ instead."
+        files: '(?i)(^data/(raw|questions|processed)/|^outputs/(?!\.gitkeep$)|^third_party/timeomni-1/(data|answer)/|(^|/)\.(hf|cache)/)'
+      - id: no-data-files
+        name: "Block data files (json, jsonl, csv, parquet, …)"
+        language: fail
+        entry: "Data files must not be committed (test-set and benchmark licences). Only results/results.csv is allowed; write analysis tables as Markdown."
+        files: '(?i)\.(json|jsonl|csv|tsv|parquet|arrow|feather|xlsx?|pkl|pickle|npy|npz|h5|hdf5|db|sqlite3?)$'
+        exclude: '^results/results\.csv$'
+      - id: no-model-files
+        name: "Block model weights"
+        language: fail
+        entry: "Model files must not be committed. Checkpoints come from the Hugging Face Hub into the HF cache (model.cache_dir)."
+        files: '(?i)\.(safetensors|bin|pt|pth|ckpt|gguf|onnx)$'
+      - id: no-pdfs
+        name: "Block PDFs outside report/"
+        language: fail
+        entry: "Papers are copyrighted: link them instead. PDFs are allowed only under report/."
+        files: '(?i)\.pdf$'
+        exclude: '^report/'
+      - id: no-env
+        name: "Block .env files"
+        language: fail
+        entry: "Secrets live only in .env, which is never committed. Only .env.example (empty keys) is allowed."
+        files: '(?i)(^|/)\.env(\.(?!example$)[^/]*)?$'
