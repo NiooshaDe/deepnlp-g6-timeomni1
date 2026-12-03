@@ -1,0 +1,26 @@
+# E3 – Extension A: Remove the text context: half or all of the descriptive sentences (domain, units, events,
+# prices); series, question and options are kept.
+# Owner: Erfaneh (P3-03 / P3-04). Shared 600-question stratified sample (75 per task × split), both models.
+# The "original" condition is read from the E0 outputs for the same ids; it is not re-run.
+# Other level: --set condition.level=all. Test run first: --set inference.limit=20
+experiment:
+  id: E3
+  name: no_context
+  seed: 42
+  person: erfaneh
+
+data:
+  benchmark: timeomni
+  splits: [id, ood]
+  sample: stratified
+  per_task_split: 75
+
+condition:
+  extension: A
+  name: no_context
+  level: half
+  seed: 42
+
+inference:
+  max_model_len: 4096
+  batch_size: 8

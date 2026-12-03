@@ -1,0 +1,28 @@
+# E7 – Extension B: ChatTS evaluation sets (arXiv 2412.03104), converted to TimeOmni questions.
+# Owner: Erfaneh (P3-05 – P3-07). ~350 sampled questions, both models, three conditions:
+#   zero-shot (this file as is)
+#   few-shot:   --set condition.name=few_shot --set inference.max_model_len=16384
+#   no numbers: --set condition.name=no_numbers --set condition.level=none  (after t3-transform)
+# Test run first: --set inference.limit=20
+experiment:
+  id: E7
+  name: chatts
+  seed: 42
+  person: erfaneh
+
+data:
+  benchmark: chatts
+  splits: [test]
+  benchmark_sample_size: 350
+  tasks: [scenario_understanding, causality_discovery, decision_making]
+
+condition:
+  extension: B
+  name: zero_shot
+  level: na
+  few_shot_k: 3
+  few_shot_with_reasoning: false  # decide in the conversion issue: examples with reasoning or not
+
+inference:
+  max_model_len: 4096             # few-shot needs more (16384); the model supports 32768
+  batch_size: 8

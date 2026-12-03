@@ -1,0 +1,27 @@
+# E2 – Extension A: Remove the numbers: keep the first half of each series (half) or replace it with
+# "[series omitted]" (none). Tasks 1, 2, 4 only (450 questions of the sample).
+# Owner: Parsa (P2-02 / P2-05). Shared 600-question stratified sample (75 per task × split), both models.
+# The "original" condition is read from the E0 outputs for the same ids; it is not re-run.
+# Other level: --set condition.level=none. Test run first: --set inference.limit=20
+experiment:
+  id: E2
+  name: no_numbers
+  seed: 42
+  person: parsa
+
+data:
+  benchmark: timeomni
+  splits: [id, ood]
+  sample: stratified
+  per_task_split: 75
+  tasks: [scenario_understanding, causality_discovery, decision_making]
+
+condition:
+  extension: A
+  name: no_numbers
+  level: half
+  seed: 42
+
+inference:
+  max_model_len: 4096
+  batch_size: 8

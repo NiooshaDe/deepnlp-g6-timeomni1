@@ -1,0 +1,28 @@
+# E6 – Extension B: TSRBench (arXiv 2601.18744), converted to TimeOmni questions.
+# Owner: Parsa (P2-06 – P2-08). ~350 sampled questions, both models, three conditions:
+#   zero-shot (this file as is)
+#   few-shot:   --set condition.name=few_shot --set inference.max_model_len=16384
+#   no numbers: --set condition.name=no_numbers --set condition.level=none  (after t3-transform)
+# Test run first: --set inference.limit=20
+experiment:
+  id: E6
+  name: tsrbench
+  seed: 42
+  person: parsa
+
+data:
+  benchmark: tsrbench
+  splits: [test]
+  benchmark_sample_size: 350
+  tasks: [scenario_understanding, causality_discovery, decision_making]
+
+condition:
+  extension: B
+  name: zero_shot
+  level: na
+  few_shot_k: 3
+  few_shot_with_reasoning: false  # decide in the conversion issue: examples with reasoning or not
+
+inference:
+  max_model_len: 4096             # few-shot needs more (16384); the model supports 32768
+  batch_size: 8

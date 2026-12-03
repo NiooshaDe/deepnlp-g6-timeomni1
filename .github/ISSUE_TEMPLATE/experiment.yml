@@ -1,0 +1,39 @@
+name: Experiment
+description: One run of a condition (E0 reproduction, E1–E4 Extension A, E5–E8 Extension B)
+labels: []
+body:
+  - type: input
+    id: exp_id
+    attributes:
+      label: Experiment id
+      placeholder: E2
+    validations:
+      required: true
+  - type: textarea
+    id: hypothesis
+    attributes:
+      label: Hypothesis
+      description: What do we expect and why? (one sentence)
+    validations:
+      required: true
+  - type: input
+    id: config
+    attributes:
+      label: Config file and overrides
+      placeholder: configs/e2_no_numbers.yaml --set condition.level=none
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: Models, condition / level / seed, question file and count, max_model_len, GPU and Colab units used.
+  - type: textarea
+    id: results
+    attributes:
+      label: Results
+      description: Rows added to results/results.csv, paired bootstrap CIs and McNemar vs the baseline, success rates, output folder on Drive.
+  - type: textarea
+    id: conclusion
+    attributes:
+      label: Conclusion / next step

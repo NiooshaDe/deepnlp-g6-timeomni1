@@ -1,0 +1,56 @@
+# Each PR automatically requests a review from the owner of the files it touches.
+# Merging still needs 2 approvals from other members (the main ruleset).
+#   Nioosha   = @NiooshaDe
+#   Parsa     = @parsatimi
+#   Erfaneh   = @ErfanehBesharatiyan
+#   Hamidreza = @Hamidrezatahmasbifar
+
+# Default: whole team
+*                                               @NiooshaDe @parsatimi @ErfanehBesharatiyan @Hamidrezatahmasbifar
+
+# Repo setup, upstream code, reproduction configs, data scripts (Nioosha)
+/.github/                                       @NiooshaDe
+/third_party/                                   @NiooshaDe
+/data/                                          @NiooshaDe
+/configs/e0_reproduction.yaml                   @NiooshaDe
+/tests/test_upstream.py                         @NiooshaDe
+
+# Nioosha: no reasoning (prefill), TSAQA
+/src/timeomni_t3/nioosha/                       @NiooshaDe
+/notes/nioosha/                                 @NiooshaDe
+/configs/e1_no_reasoning.yaml                   @NiooshaDe
+/configs/e5_tsaqa.yaml                          @NiooshaDe
+
+# Parsa: test-set analysis, problem parser, remove the numbers, statistics, TSRBench
+/src/timeomni_t3/parsa/                         @parsatimi
+/src/timeomni_t3/shared/problem_parser.py       @parsatimi
+/src/timeomni_t3/shared/remove_numbers.py       @parsatimi
+/src/timeomni_t3/shared/stats.py                @parsatimi
+/notes/parsa/                                   @parsatimi
+/configs/e2_no_numbers.yaml                     @parsatimi
+/configs/e6_tsrbench.yaml                       @parsatimi
+
+# Erfaneh: stratified sample, remove the context, ChatTS
+/src/timeomni_t3/erfaneh/                       @ErfanehBesharatiyan
+/src/timeomni_t3/shared/sampler.py              @ErfanehBesharatiyan
+/data/splits/                                   @ErfanehBesharatiyan
+/notes/erfaneh/                                 @ErfanehBesharatiyan
+/configs/e3_no_context.yaml                     @ErfanehBesharatiyan
+/configs/e7_chatts.yaml                         @ErfanehBesharatiyan
+
+# Hamidreza: shuffle the time order, MMTS-Bench, Colab demo
+/src/timeomni_t3/hamidreza/                     @Hamidrezatahmasbifar
+/notes/hamidreza/                               @Hamidrezatahmasbifar
+/notebooks/                                     @Hamidrezatahmasbifar
+/configs/e4_shuffle_order.yaml                  @Hamidrezatahmasbifar
+/configs/e8_mmts_bench.yaml                     @Hamidrezatahmasbifar
+
+# Shared contract and shared table – everyone reviews
+/src/timeomni_t3/common/                        @NiooshaDe @parsatimi @ErfanehBesharatiyan @Hamidrezatahmasbifar
+/src/timeomni_t3/registry.py                    @NiooshaDe @parsatimi @ErfanehBesharatiyan @Hamidrezatahmasbifar
+/src/timeomni_t3/cli.py                         @NiooshaDe @parsatimi @ErfanehBesharatiyan @Hamidrezatahmasbifar
+/pyproject.toml                                 @NiooshaDe @parsatimi @ErfanehBesharatiyan @Hamidrezatahmasbifar
+/results/                                       @NiooshaDe @parsatimi @ErfanehBesharatiyan @Hamidrezatahmasbifar
+/.pre-commit-config.yaml                        @NiooshaDe @parsatimi @ErfanehBesharatiyan @Hamidrezatahmasbifar
+/.gitignore                                     @NiooshaDe @parsatimi @ErfanehBesharatiyan @Hamidrezatahmasbifar
+/tests/test_repo_hygiene.py                     @NiooshaDe @parsatimi @ErfanehBesharatiyan @Hamidrezatahmasbifar

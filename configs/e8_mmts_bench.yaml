@@ -1,0 +1,28 @@
+# E8 – Extension B: MMTS-Bench (arXiv 2602.08588), converted to TimeOmni questions.
+# Owner: Hamidreza (P4-04 – P4-06). ~350 sampled questions, both models, three conditions:
+#   zero-shot (this file as is)
+#   few-shot:   --set condition.name=few_shot --set inference.max_model_len=16384
+#   no numbers: --set condition.name=no_numbers --set condition.level=none  (after t3-transform)
+# Test run first: --set inference.limit=20
+experiment:
+  id: E8
+  name: mmts_bench
+  seed: 42
+  person: hamidreza
+
+data:
+  benchmark: mmts_bench
+  splits: [test]
+  benchmark_sample_size: 350
+  tasks: [scenario_understanding, causality_discovery, decision_making]
+
+condition:
+  extension: B
+  name: zero_shot
+  level: na
+  few_shot_k: 3
+  few_shot_with_reasoning: false  # decide in the conversion issue: examples with reasoning or not
+
+inference:
+  max_model_len: 4096             # few-shot needs more (16384); the model supports 32768
+  batch_size: 8

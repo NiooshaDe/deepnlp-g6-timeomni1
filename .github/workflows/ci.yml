@@ -1,0 +1,88 @@
+name: CI
+
+# Strict on purpose: every check below must pass before a PR can merge (it is a required
+# status check in the main ruleset). Each step's name says what to run locally to fix it.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Same hooks as `uv run pre-commit run --all-files` locally: whitespace, YAML/TOML, large
+  # files, private keys, ruff, shellcheck, and the data / secrets / local-files guards.
+  # Runs even if someone never installed pre-commit on their machine.
+  pre-commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.10"
+      - name: Install
+        run: |
+          uv venv
+          uv pip install -e ".[dev]"
+      - name: pre-commit (fix locally with `uv run pre-commit run --all-files`)
+        env:
+          SKIP: no-commit-to-branch   # CI runs on main after a merge; that hook is for laptops
+        run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
+
+  lint-types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.10"
+      - name: Install
+        run: |
+          uv venv
+          uv pip install -e ".[dev]"
+      - name: Ruff lint (`uv run ruff check . --fix`)
+        run: uv run --no-sync ruff check . --output-format=github
+      - name: Ruff format (`uv run ruff format .`)
+        run: uv run --no-sync ruff format --check .
+      - name: Type check (`uv run mypy`)
+        run: uv run --no-sync mypy
+
+  # Lowest supported Python (3.10, upstream's) and a newer one (what Colab runs), on Linux
+  # and macOS. Warnings are errors and coverage must stay >= 85 % (see pyproject.toml).
+  tests:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.10" }
+          - { os: ubuntu-latest, python: "3.12" }
+          - { os: macos-latest, python: "3.12" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install (CPU only, no GPU stack; analysis libs for stats / analysis tests)
+        run: |
+          uv venv
+          uv pip install -e ".[dev,analysis]"
+      - name: Pytest with coverage (`uv run pytest --cov`)
+        run: uv run --no-sync pytest -q --cov
+      - name: Every command dry-runs on every config
+        run: |
+          for c in configs/e*.yaml; do
+            for cmd in t3-sample t3-transform t3-convert t3-infer t3-score; do
+              uv run --no-sync "$cmd" --config "$c" --dry-run > /dev/null
+            done
+            uv run --no-sync t3-stats --config "$c" --dry-run --baseline a --condition b > /dev/null
+          done

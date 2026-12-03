@@ -1,0 +1,32 @@
+# E0 – reproduction: TimeOmni-1-7B and base Qwen2.5-7B-Instruct on the full official test set
+# (4 tasks, ID + OOD = 4,054 questions) with upstream's default settings. Owner: Nioosha (P1-02).
+# Sized for one Colab L4. 20-question timing test first: --set inference.limit=20
+# Its outputs are the "original" condition for every Extension A comparison: never re-run it
+# for an extension.
+experiment:
+  id: E0
+  name: reproduction
+  seed: 42
+  person: nioosha
+
+model:
+  names: [timeomni-1-7b, qwen2.5-7b-instruct]
+  cache_dir: .hf                  # Colab: /content/drive/MyDrive/timeomni_t3/hf
+
+data:
+  benchmark: timeomni
+  splits: [id, ood]
+  sample: full
+
+condition:
+  extension: reproduction
+  name: original
+  level: na
+
+inference:
+  max_model_len: 4096             # upstream default; ~1,100 tokens per question on average
+  batch_size: 8                   # lower if vLLM runs out of memory
+  gpu_ids: [0]
+
+output:
+  dir: outputs                    # Colab: /content/drive/MyDrive/timeomni_t3/outputs

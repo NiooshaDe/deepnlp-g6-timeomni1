@@ -1,0 +1,30 @@
+name: Task
+description: A unit of work (code, analysis, report section)
+labels: []
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should exist when this is done?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [setup, shared-tool, reproduction, extension-A, extension-B, report, demo, everyone]
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Definition of done
+      placeholder: |
+        - [ ] writes data/questions/timeomni_id_stratified75_seed42__no_numbers_half_s42.json that passes validate_file
+        - [ ] 20-question test run gives valid answers
+        - [ ] tests added
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes / dependencies
