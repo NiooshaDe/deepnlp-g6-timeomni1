@@ -135,7 +135,9 @@ t3-stats   --config configs/e2_no_numbers.yaml --baseline outputs/E0_reproductio
 <!-- Each person adds their own entry here (ALL-02). -->
 - **Nioosha** – prefill inference, TSAQA: TODO(Nioosha)
 - **Parsa** – test-set analysis, remove the numbers, statistics, TSRBench: TODO(Parsa)
-- **Erfaneh** – stratified sample, remove the context, ChatTS: TODO(Erfaneh)
+- **Erfaneh** –
+  - *Stratified sample (`P3-01`):* 600 balanced questions (75 per task × split, `seed=42`); committed ID list at `data/splits/timeomni_stratified75_seed42.txt`. Rebuild locally (gitignored outputs `data/questions/timeomni_{id,ood}_stratified75_seed42.json`) with `t3-sample --config configs/e1_no_reasoning.yaml --rebuild` (built once with `t3-sample --config configs/e1_no_reasoning.yaml`).
+  - *Remove the context, ChatTS:* TODO(Erfaneh)
 - **Hamidreza** – shuffle the time order, MMTS-Bench, Colab demo: TODO(Hamidreza)
 
 ## Compute
