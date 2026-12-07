@@ -133,5 +133,6 @@ def test_stats_validates_inputs_and_writes_a_report(tmp_path, prediction_dict):
         path.write_text(json.dumps([summary, {**prediction_dict, "reward": 1.0, "is_valid": True}]))
         files.append(str(path))
     args = ["--config", "configs/e0_reproduction.yaml", "--baseline", files[0], "--condition"]
-    assert cli.stats_main([*args, files[1]]) == 2
+    assert cli.stats_main([*args, files[1]]) == 0
+    assert (tmp_path / f"stats_vs_{tmp_path.name}_a.md").is_file()
     assert cli.stats_main([*args, str(tmp_path / "missing.json")]) == 1
