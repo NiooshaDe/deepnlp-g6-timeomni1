@@ -55,7 +55,9 @@ Parser: `timeomni_t3.shared.problem_parser` (0 issues on all 4,054 questions).
   prompts over 4,096 tokens is similar (12 % ID, 9.5 % OOD).
 - Task 2: OOD has some shorter series (min 21 vs 56); the mean rule is weaker on OOD (83.3 % vs
   92.8 % on direction questions), like TimeOmni (64.0 vs 69.3).
-- Task 3: OOD series always 60 values; Task 4: always 48, same prices in both splits.
+- Task 3: OOD series always 60 values (details: Erfaneh's
+  [`task3-test-set.md`](../erfaneh/task3-test-set.md), #47). Task 4: always 48 values; the
+  peak / off-peak hours are the same in every question, the rates differ (2 pairs ID, 3 OOD).
 
 ## Data quirks (for the report)
 
