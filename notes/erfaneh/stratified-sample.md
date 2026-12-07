@@ -13,7 +13,7 @@ Upstream `eval/run-timeomini_test.sh` (`SAMPLE_N`) draws uniformly at random per
 | `id` | 75 | 75 | 75 | 75 | **300** |
 | `ood` | 75 | 75 | 75 | 75 | **300** |
 
-*(Post-hoc Task 3 ID check: the 75 sampled Task 3 ID items include `18` future-event, `32` past-only, and `25` neither-event items.)*
+*Post-hoc Task 3 ID check: the 75 sampled Task 3 ID items include `18` future-event, `32` past-only, and `25` neither-event items. Here, **future-event** items have at least one scheduled event during the forecast horizon (with or without past events), **past-only** items list events only in the history window, and **neither-event** items list no significant events in either window.*
 
 ## Implementation (`src/timeomni_t3/shared/sampler.py`)
 

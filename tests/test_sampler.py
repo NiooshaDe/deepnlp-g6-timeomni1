@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import random
 from collections import Counter
 from pathlib import Path
@@ -92,7 +93,7 @@ def test_stratified_sample_rejects_invalid_inputs(question_dict, forecast_dict):
         stratified_sample(with_dup, per_task_split=2, seed=42)
 
 
-def test_build_and_materialize_preserve_fields_and_reconstruct_exactly(workspace):
+def test_build_and_materialize_preserve_fields_and_reconstruct_exactly(workspace, caplog):
     cfg = load_config(E1, [*workspace["overrides"], "data.per_task_split=2"])
     written = build_sample(cfg)
 
@@ -123,10 +124,12 @@ def test_build_and_materialize_preserve_fields_and_reconstruct_exactly(workspace
 
     for path in written:
         path.unlink()
-    rebuilt = materialize_sample(cfg)
+    with caplog.at_level(logging.INFO, logger="timeomni_t3.shared.sampler"):
+        rebuilt = materialize_sample(cfg)
     assert rebuilt == expected_paths
     for path in rebuilt:
         assert path.read_bytes() == first_bytes[path]
+    assert "skipped" not in caplog.text
 
     # A 3-task Extension A config (E2) still rebuilds the full 4-task shared sample.
     cfg_e2 = load_config(E2, [*workspace["overrides"], "data.per_task_split=2"])
@@ -136,6 +139,61 @@ def test_build_and_materialize_preserve_fields_and_reconstruct_exactly(workspace
     assert rebuilt_e2 == expected_paths
     for path in rebuilt_e2:
         assert path.read_bytes() == first_bytes[path]
+
+
+def test_materialize_single_split_override_skips_unselected_and_logs(workspace, caplog):
+    cfg_both = load_config(E1, [*workspace["overrides"], "data.per_task_split=2"])
+    written = build_sample(cfg_both)
+    id_path, ood_path = written
+    first_bytes = {id_path: id_path.read_bytes(), ood_path: ood_path.read_bytes()}
+
+    for path in written:
+        path.unlink()
+    cfg_id = load_config(E1, [*workspace["overrides"], "data.per_task_split=2", "data.splits=[id]"])
+    with caplog.at_level(logging.INFO, logger="timeomni_t3.shared.sampler"):
+        rebuilt_id = materialize_sample(cfg_id)
+    assert rebuilt_id == [id_path]
+    assert id_path.read_bytes() == first_bytes[id_path]
+    assert not ood_path.exists()
+    assert f"skipped {2 * len(TASKS)} sample ID(s)" in caplog.text
+
+    id_path.unlink()
+    (workspace["root"] / "raw" / "timeomni" / "timeomni1_id_test.json").unlink()
+    caplog.clear()
+    cfg_ood = load_config(
+        E1, [*workspace["overrides"], "data.per_task_split=2", "data.splits=[ood]"]
+    )
+    with caplog.at_level(logging.INFO, logger="timeomni_t3.shared.sampler"):
+        rebuilt_ood = materialize_sample(cfg_ood)
+    assert rebuilt_ood == [ood_path]
+    assert ood_path.read_bytes() == first_bytes[ood_path]
+    assert not id_path.exists()
+    assert f"skipped {2 * len(TASKS)} sample ID(s)" in caplog.text
+
+
+def test_materialize_single_split_still_validates_unknown_and_missing_splits(workspace):
+    cfg_both = load_config(E1, [*workspace["overrides"], "data.per_task_split=2"])
+    written = build_sample(cfg_both)
+    ids_file = sample_ids_path(cfg_both)
+    valid_lines = read_ids(ids_file)
+    for path in written:
+        path.unlink()
+
+    cfg_id = load_config(E1, [*workspace["overrides"], "data.per_task_split=2", "data.splits=[id]"])
+
+    bad_split = [*valid_lines, "test:0_causality_discovery_test"]
+    ids_file.write_text("".join(f"{line}\n" for line in bad_split), encoding="utf-8")
+    with pytest.raises(ConfigError, match="unknown split"):
+        materialize_sample(cfg_id)
+    for split in ("id", "ood"):
+        assert not source_question_path(cfg_both, split).exists()
+
+    ood_only = [line for line in valid_lines if line.startswith("ood:")]
+    ids_file.write_text("".join(f"{line}\n" for line in ood_only), encoding="utf-8")
+    with pytest.raises(ConfigError, match=r"no sample IDs found for split\(s\) \['id'\]"):
+        materialize_sample(cfg_id)
+    for split in ("id", "ood"):
+        assert not source_question_path(cfg_both, split).exists()
 
 
 def test_build_and_materialize_missing_files_fail_loudly(workspace):

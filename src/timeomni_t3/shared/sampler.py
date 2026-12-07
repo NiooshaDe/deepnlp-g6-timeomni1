@@ -21,7 +21,7 @@ from timeomni_t3.common.paths import (
     source_question_path,
 )
 from timeomni_t3.common.records import read_questions, write_questions
-from timeomni_t3.common.schema import TASKS, Question
+from timeomni_t3.common.schema import OFFICIAL_SPLITS, TASKS, Question
 
 log = logging.getLogger(__name__)
 
@@ -103,27 +103,39 @@ def materialize_sample(cfg: ExperimentConfig) -> list[Path]:
     if not raw_keys:
         raise ConfigError(f"{ids_path}: sample ID list is empty")
 
-    expected_splits = set(cfg.data.splits)
+    valid_splits = set(OFFICIAL_SPLITS)
+    selected_splits = set(cfg.data.splits)
     ids_by_split: dict[str, list[str]] = {split: [] for split in cfg.data.splits}
     seen_pairs: set[tuple[str, str]] = set()
+    skipped = 0
     for line in raw_keys:
         try:
             split, qid = parse_key(line)
         except ValueError as e:
             raise ConfigError(f"{ids_path}: {e}") from e
-        if split not in expected_splits:
+        if split not in valid_splits:
             raise ConfigError(
-                f"{ids_path}: unknown split {split!r}; expected one of {sorted(expected_splits)}"
+                f"{ids_path}: unknown split {split!r}; expected one of {list(OFFICIAL_SPLITS)}"
             )
         pair = (split, qid)
         if pair in seen_pairs:
             raise ConfigError(f"{ids_path}: duplicate sample key {format_key(split, qid)!r}")
         seen_pairs.add(pair)
+        if split not in selected_splits:
+            skipped += 1
+            continue
         ids_by_split[split].append(qid)
 
     missing_splits = [split for split in cfg.data.splits if not ids_by_split[split]]
     if missing_splits:
         raise ConfigError(f"{ids_path}: no sample IDs found for split(s) {missing_splits}")
+    if skipped:
+        log.info(
+            "%s: skipped %d sample ID(s) from unselected split(s) (selected: %s)",
+            ids_path,
+            skipped,
+            cfg.data.splits,
+        )
 
     # Validate every split before writing any file so an error never leaves partial outputs.
     prepared: list[tuple[Path, list[Question], Counter[str]]] = []

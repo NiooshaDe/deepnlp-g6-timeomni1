@@ -108,6 +108,11 @@ def test_sample_cli_build_rebuild_and_validation(workspace, capsys):
     assert cli.sample_main([*base, "--rebuild"]) == 0
     assert (id_file.read_bytes(), ood_file.read_bytes()) == before
 
+    id_file.unlink()
+    ood_file.unlink()
+    assert cli.sample_main([*base, "--rebuild", "--set", "data.splits=[id]"]) == 0
+    assert id_file.read_bytes() == before[0] and not ood_file.exists()
+
     assert cli.sample_main(["--config", "configs/e0_reproduction.yaml", *workspace["sets"]]) == 1
     assert "data.sample=stratified" in capsys.readouterr().err
 
