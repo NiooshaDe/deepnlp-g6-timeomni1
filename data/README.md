@@ -19,7 +19,7 @@ A sample is committed as an **id list**. Question files are rebuilt from it, so 
 | TSAQA | time-series QA | TODO(Nioosha) | TODO | HF `TSAQA/TSAQA-Benchmark` (Nioosha, P1-06) |
 | TSRBench | multi-modal time-series reasoning | TODO(Parsa) | TODO | arXiv 2601.18744, check availability (Parsa, P2-06) |
 | ChatTS evaluation sets | time-series QA (VLDB 2025) | TODO(Erfaneh) | TODO | arXiv 2412.03104, GitHub release (Erfaneh, P3-05) |
-| MMTS-Bench | multi-modal time-series QA (KDD 2026) | TODO(Hamidreza) | TODO | arXiv 2602.08588, anonymous repo (Hamidreza, P4-04) |
+| MMTS-Bench | multi-modal time-series QA (KDD 2026) | 2,424 questions (2,032 lettered, 392 numerical), 5 CSV files | `num, qa_type, task_type, question, option, answer, domain, freq, value` and metadata | arXiv 2602.08588; official repo HTTP 401, no data license. Unofficial copy: HF Space `MMTS-Bench/MMTS-Bench-Explorer` at `ab6d1eb`. **No-go**: see `notes/hamidreza/mmts-bench-feasibility.md` (Hamidreza, P4-04) |
 
 Questions per task in the official test set:
 

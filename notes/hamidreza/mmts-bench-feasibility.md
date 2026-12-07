@@ -1,10 +1,12 @@
 # MMTS-Bench feasibility check (P4-04, 7 Dec)
 
-**Decision: no-go for MMTS-Bench.** The questions can be downloaded and most can be converted, but no dataset license is published and the official data repository cannot be accessed. The only public copy also differs from the paper's own format counts.
+**Decision: no-go for MMTS-Bench.** There is no accessible canonical release: the paper's data repository returns HTTP 401, and the only public copy is not linked from the paper and differs from the paper's own format and subtask counts. Results on this copy could not be tied to the benchmark the paper describes.
 
-**Backup: Time-MQA (TSQA) is a provisional candidate, not yet ready for evaluation.** It is licensed and structurally convertible, but it has no held-out split, and most audited mean questions have an incorrect gold label or no correct option. It needs validation before the team adopts it.
+**Separate, unresolved concern: no data license.** No license is published for the MMTS-Bench data. TSRBench (P2-06) also has no stated license, so the team needs one rule for all Extension B benchmarks; this is open for the 9 Dec consultation with Ali.
 
-MMTS-Bench can be reconsidered if the authors publish a data license and a canonical release.
+**Backup: not chosen yet.** Time-MQA (TSQA) and the TSAIA multiple-choice subset are candidates, each with open issues (see [Backup plan](#backup-plan)). The choice needs team agreement.
+
+MMTS-Bench can be reconsidered if the authors publish a canonical release that matches the paper.
 
 ## MMTS-Bench
 
@@ -44,14 +46,21 @@ Conversion issues:
 
 - **Structural conversion:** feasible for 2,030 lettered questions. Two InWild questions (66 and 976) repeat a gold option letter and would be dropped. The 392 numerical questions have no options and would also be dropped.
 - **Comparability:** results would not be comparable to the paper's. The paper averages five runs at temperature 1.0 and uses `<final_answer>`.
-- **Context length:** the raw CSV content (series, question and options) is at least 4,096 tokens (Qwen2.5-7B-Instruct and TimeOmni-1-7B tokenizers) in 917 of the 2,032 lettered questions, and up to 23,475. These counts exclude the chat template and the output budget.
+- **Context length (not a no-go reason):** the raw CSV content (series, question and options) is at least 4,096 tokens (Qwen2.5-7B-Instruct and TimeOmni-1-7B tokenizers) in 917 of the 2,032 lettered questions, at least 16,384 in 154, and at most 23,475. These counts exclude the chat template and the output budget. Zero-shot runs would need a larger `max_model_len` than the default 4,096, and few-shot prompts at 16,384 would not fit for the longest questions. Series values already have at most two decimal places, so rounding would shorten them little.
 
-## Backup: Time-MQA (TSQA)
+## Backup candidates
 
-Other backups that CONTRIBUTING.md permits:
+[TimeSeriesExamAgent](https://github.com/magwiazda/TimeSeriesExamAgent), also permitted by CONTRIBUTING.md, has no license file and no released question set.
 
-- [TSAIA](https://huggingface.co/datasets/Melady/TSAIA) (CC BY 4.0) has only 150 multiple-choice questions.
-- [TimeSeriesExamAgent](https://github.com/magwiazda/TimeSeriesExamAgent) has no license file and no released question set.
+### TSAIA
+
+[TSAIA](https://huggingface.co/datasets/Melady/TSAIA) (CC BY 4.0, revision `5646575`) has 1,054 questions, the size TimeOmni-1 v3 cites (Section 3.2). Only 150 are multiple choice; the other 904 `analysis_questions` are open-ended analysis tasks with task-specific metrics, which do not fit our letter scorer.
+
+- **Content:** all 150 are finance questions of four types: value at risk and Sharpe ratio (50 each, three options), and market alpha and beta (25 each, two options). Chance is 38.9%.
+- **Format:** the questions are written for a code-executing agent. The prompt asks for Python code that stores a letter in a variable, and the series are given separately in `data_info` (as text) and in pickle files. A text-only conversion would combine `prompt` and `data_info` and replace the code instructions.
+- **Sample size:** at 50% accuracy, the 95% interval for one accuracy is about ±8 points with 150 questions. Whether this is enough depends on the expected effect size: a large gap from chance or between conditions could be detected, but per-type results (25–50 questions) or differences of a few points could not.
+
+### Time-MQA (TSQA)
 
 [Time-MQA](https://huggingface.co/datasets/Time-MQA/TSQA) ([ACL 2025](https://aclanthology.org/2025.acl-long.1437/)) is Apache-2.0 and gated with automatic approval: each member must sign in and accept the terms. It is a different benchmark from E5's TSAQA.
 
@@ -123,6 +132,18 @@ Before adoption, the team needs to:
 - review a sample of qualitative labels;
 - accept the lack of a held-out split.
 
+## Backup plan
+
+Proposed timeline, to be agreed by the team:
+
+| Date | Step |
+|---|---|
+| 9 Dec | Consultation with Ali: one license rule for Extension B benchmarks without a stated license (MMTS-Bench, TSRBench); whether the MMTS-Bench no-go stands; whether a replacement benchmark is required, and which candidate fits. |
+| 9–14 Dec | Validate the candidates: for Time-MQA, read a random sample of qualitative labels and fix the rule for arithmetic questions; for TSAIA, convert a few questions to text-only and check prompt length. |
+| 16 Dec | Team decision on the backup, recorded on Issue #40, at the consulting session. |
+| By 21 Dec | Converter and config for the chosen benchmark (end of M2). |
+| From 22 Dec | Runs with the other Extension B benchmarks (M3). |
+
 ## Reproduce
 
 ```bash
@@ -140,18 +161,25 @@ For Time-MQA, accept the terms on the Hub, then download `Open_Ended_QA/open_end
 shasum -a 256 data/raw/mmts_bench/*.csv data/raw/time_mqa/open_ended_QA.csv
 ```
 
-Save the script below as `/tmp/check.py` and run it from the repository root with Python 3.10 or later. It prints every count in this note as JSON. The third argument is optional and adds the token counts; it needs `tokenizers==0.21.1` and a pinned `tokenizer.json`:
+Save the script below as `/tmp/check.py` and run it from the repository root with Python 3.10 or later. It prints every count in this note as JSON:
 
 ```bash
 python -I /tmp/check.py data/raw/mmts_bench data/raw/time_mqa/open_ended_QA.csv
-pip install tokenizers==0.21.1
-curl -fLsS -o /tmp/qwen_tokenizer.json https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/resolve/a09a35458c702b33eeacc393d103063234e8bc28/tokenizer.json
-curl -fLsS -o /tmp/timeomni_tokenizer.json https://huggingface.co/anton-hugging/TimeOmni-1-7B/resolve/22ae9bf80572bd309d5926b66d608754c53172a0/tokenizer.json
-python -I /tmp/check.py data/raw/mmts_bench data/raw/time_mqa/open_ended_QA.csv /tmp/qwen_tokenizer.json
-python -I /tmp/check.py data/raw/mmts_bench data/raw/time_mqa/open_ended_QA.csv /tmp/timeomni_tokenizer.json
 ```
 
-The two `tokenizer.json` files have SHA-256 prefixes `c0382117ea32` (Qwen2.5-7B-Instruct) and `9c5ae00e602b` (TimeOmni-1-7B). Both give `"mmts_lettered": 2032`, `"mmts_at_least_4096": 917`, `"mmts_max": 23475` and `"time_mqa_question_max": 617`.
+The optional third argument adds the token counts. It needs [uv](https://docs.astral.sh/uv/) and a pinned `tokenizer.json`. The commands below download the two tokenizer files into `.hf/tokenizers/`, which `.gitignore` excludes:
+
+```bash
+mkdir -p .hf/tokenizers/qwen2.5-7b-instruct .hf/tokenizers/timeomni-1-7b
+curl -fLsS -o .hf/tokenizers/qwen2.5-7b-instruct/tokenizer.json https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/resolve/a09a35458c702b33eeacc393d103063234e8bc28/tokenizer.json
+curl -fLsS -o .hf/tokenizers/timeomni-1-7b/tokenizer.json https://huggingface.co/anton-hugging/TimeOmni-1-7B/resolve/22ae9bf80572bd309d5926b66d608754c53172a0/tokenizer.json
+for t in qwen2.5-7b-instruct timeomni-1-7b; do
+  uv run --no-project --with tokenizers==0.21.1 python -I /tmp/check.py \
+    data/raw/mmts_bench data/raw/time_mqa/open_ended_QA.csv ".hf/tokenizers/$t/tokenizer.json"
+done
+```
+
+The two `tokenizer.json` files have SHA-256 prefixes `c0382117ea32` (Qwen2.5-7B-Instruct) and `9c5ae00e602b` (TimeOmni-1-7B). Both give `"mmts_lettered": 2032`, `"mmts_at_least_4096": 917`, `"mmts_at_least_16384": 154`, `"mmts_max": 23475` and `"time_mqa_question_max": 617`.
 
 <details>
 <summary><code>check.py</code></summary>
@@ -370,6 +398,7 @@ def tokens(tokenizer, mmts_folder, time_mqa_csv):
         "mmts_lettered": len(mmts_n),
         "mmts_max": mmts_n[-1],
         "mmts_at_least_4096": sum(n >= 4096 for n in mmts_n),
+        "mmts_at_least_16384": sum(n >= 16384 for n in mmts_n),
         "time_mqa_question_max": tmqa_max,
     }
 
