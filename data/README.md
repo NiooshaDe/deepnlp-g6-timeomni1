@@ -16,7 +16,7 @@ A sample is committed as an **id list**. Question files are rebuilt from it, so 
 | Dataset | Content | Size | Fields | Where to get it (owner) |
 |---|---|---|---|---|
 | TimeOmni-1 testbed | 4 tasks, ID + OOD test sets | 4,054 questions (1,606 ID / 2,448 OOD), 8.6 MB | `question_id, problem, response, task_type, domain, system` | HF `anton-hugging/timeomni-1-testbed` (MIT): `bash data/download_timeomni.sh` (Nioosha) |
-| TSAQA | time-series QA | TODO(Nioosha) | TODO | HF `TSAQA/TSAQA-Benchmark` (Nioosha, P1-06) |
+| TSAQA | time-series QA: 6 tasks, true-or-false / multiple choice / ordering, 13 domains | 42,000 test questions (210,000 with train and val), `test.parquet` 80 MB | `task, question_type, input_ts, meta_info, question, answer, domain, dataset, raw_ts` (no id) | HF `TSAQA/TSAQA-Benchmark` (MIT), `test.parquet` → `data/raw/tsaqa/`; see `notes/nioosha/tsaqa-feasibility.md` (Nioosha, P1-06) |
 | TSRBench | multi-modal time-series reasoning | TODO(Parsa) | TODO | arXiv 2601.18744, check availability (Parsa, P2-06) |
 | ChatTS evaluation sets | time-series QA (VLDB 2025) | TODO(Erfaneh) | TODO | arXiv 2412.03104, GitHub release (Erfaneh, P3-05) |
 | MMTS-Bench | multi-modal time-series QA (KDD 2026) | TODO(Hamidreza) | TODO | arXiv 2602.08588, anonymous repo (Hamidreza, P4-04) |
