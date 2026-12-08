@@ -18,7 +18,7 @@ A sample is committed as an **id list**. Question files are rebuilt from it, so 
 | TimeOmni-1 testbed | 4 tasks, ID + OOD test sets | 4,054 questions (1,606 ID / 2,448 OOD), 8.6 MB | `question_id, problem, response, task_type, domain, system` | HF `anton-hugging/timeomni-1-testbed` (MIT): `bash data/download_timeomni.sh` (Nioosha) |
 | TSAQA | time-series QA | TODO(Nioosha) | TODO | HF `TSAQA/TSAQA-Benchmark` (Nioosha, P1-06) |
 | TSRBench | multi-modal time-series reasoning | TODO(Parsa) | TODO | arXiv 2601.18744, check availability (Parsa, P2-06) |
-| ChatTS evaluation sets | time-series QA (VLDB 2025) | TODO(Erfaneh) | TODO | arXiv 2412.03104, GitHub release (Erfaneh, P3-05) |
+| ChatTS evaluation sets | time-series QA (VLDB 2025) | 559 records (1,396 sub-questions), 2 JSON files, 45.9 MB | `ability_types, answer, attributes, cols, question, timeseries` | arXiv 2412.03104; Zenodo `14349206` (CC BY 4.0) → `data/raw/chatts/`. **No-go**: see `notes/erfaneh/chatts-feasibility.md` and `notes/erfaneh/e7-benchmark-selection.md` (Erfaneh, P3-05) |
 | MMTS-Bench | multi-modal time-series QA (KDD 2026) | TODO(Hamidreza) | TODO | arXiv 2602.08588, anonymous repo (Hamidreza, P4-04) |
 
 Questions per task in the official test set:
