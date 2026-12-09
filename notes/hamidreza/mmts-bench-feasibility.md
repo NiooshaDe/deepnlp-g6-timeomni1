@@ -4,7 +4,7 @@
 
 **Separate, unresolved concern: no data license.** No license is published for the MMTS-Bench data. TSRBench (P2-06) also has no stated license, so the team needs one rule for all Extension B benchmarks; this is open for the 9 Dec consultation with Ali.
 
-**Backup: not chosen yet.** Time-MQA (TSQA) and the TSAIA multiple-choice subset are candidates, each with open issues (see [Backup plan](#backup-plan)). The choice needs team agreement.
+**Backup: not chosen yet.** Time-MQA (TSQA) is a candidate with open issues; the TSAIA multiple-choice subset is unsuitable for our text-only protocol (see [Backup plan](#backup-plan)). The choice needs team agreement.
 
 MMTS-Bench can be reconsidered if the authors publish a canonical release that matches the paper.
 
@@ -57,7 +57,8 @@ Conversion issues:
 [TSAIA](https://huggingface.co/datasets/Melady/TSAIA) (CC BY 4.0, revision `5646575`) has 1,054 questions, the size TimeOmni-1 v3 cites (Section 3.2). Only 150 are multiple choice; the other 904 `analysis_questions` are open-ended analysis tasks with task-specific metrics, which do not fit our letter scorer.
 
 - **Content:** all 150 are finance questions of four types: value at risk and Sharpe ratio (50 each, three options), and market alpha and beta (25 each, two options). Chance is 38.9%.
-- **Format:** the questions are written for a code-executing agent. The prompt asks for Python code that stores a letter in a variable, and the series are given separately in `data_info` (as text) and in pickle files. A text-only conversion would combine `prompt` and `data_info` and replace the code instructions.
+- **Format:** the questions are written for a code-executing agent. The prompt asks for Python code that stores a letter in a variable, and the inputs are in pickle files. The text field `data_info` holds only historical stock prices. Compared with the generator (`gen_eval_mc.py`), it lacks calculation inputs: the value-at-risk confidence level (stated in 0 of 50 prompts), the risk-free rate and evaluation-window prices of the Sharpe ratio questions, and the market index series of the alpha and beta questions. Value at risk is also computed on future returns, which are the forecasting target and intentionally not given.
+- **Text-only use:** none of the 150 questions can be answered from the text alone, so TSAIA is unsuitable for our text-only protocol.
 - **Sample size:** at 50% accuracy, the 95% interval for one accuracy is about ±8 points with 150 questions. Whether this is enough depends on the expected effect size: a large gap from chance or between conditions could be detected, but per-type results (25–50 questions) or differences of a few points could not.
 
 ### Time-MQA (TSQA)
@@ -139,7 +140,7 @@ Proposed timeline, to be agreed by the team:
 | Date | Step |
 |---|---|
 | 9 Dec | Consultation with Ali: one license rule for Extension B benchmarks without a stated license (MMTS-Bench, TSRBench); whether the MMTS-Bench no-go stands; whether a replacement benchmark is required, and which candidate fits. |
-| 9–14 Dec | Validate the candidates: for Time-MQA, read a random sample of qualitative labels and fix the rule for arithmetic questions; for TSAIA, convert a few questions to text-only and check prompt length. |
+| 9–14 Dec | Validate the candidates: for Time-MQA, read a random sample of qualitative labels and fix the rule for arithmetic questions. |
 | 16 Dec | Team decision on the backup, recorded on Issue #40, at the consulting session. |
 | By 21 Dec | Converter and config for the chosen benchmark (end of M2). |
 | From 22 Dec | Runs with the other Extension B benchmarks (M3). |
