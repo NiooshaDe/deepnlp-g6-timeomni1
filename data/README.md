@@ -16,7 +16,7 @@ A sample is committed as an **id list**. Question files are rebuilt from it, so 
 | Dataset | Content | Size | Fields | Where to get it (owner) |
 |---|---|---|---|---|
 | TimeOmni-1 testbed | 4 tasks, ID + OOD test sets | 4,054 questions (1,606 ID / 2,448 OOD), 8.6 MB | `question_id, problem, response, task_type, domain, system` | HF `anton-hugging/timeomni-1-testbed` (MIT): `bash data/download_timeomni.sh` (Nioosha) |
-| TSAQA | time-series QA: 6 tasks, true-or-false / multiple choice / ordering, 13 domains | 42,000 test questions (210,000 with train and val), `test.parquet` 80 MB | `task, question_type, input_ts, meta_info, question, answer, domain, dataset, raw_ts` (no id) | HF `TSAQA/TSAQA-Benchmark` (MIT), `test.parquet` → `data/raw/tsaqa/`; see `notes/nioosha/tsaqa-feasibility.md` (Nioosha, P1-06) |
+| TSAQA | time-series QA: 6 tasks, `question_type` `multiple_choices` / `true_or_false` / `ordering`, 13 domains | 42,000 test questions (210,000 with train and val), `test.parquet` 80 MB; 35,965 usable | `task, question_type, input_ts, meta_info, question, answer, domain, dataset, raw_ts` (no id: ids are row numbers) | HF `TSAQA/TSAQA-Benchmark` (MIT), revision `883dcb0f96e0d1c8fd3806f35548ff1f2058a9cd`, `test.parquet` SHA-256 `08946f6c3e5ee636eda60f5bc920fbda45c7d50ac083286431aba896f4531594`: `bash data/download_tsaqa.sh` → `data/raw/tsaqa/`; see `notes/nioosha/tsaqa-feasibility.md` (Nioosha, P1-06) |
 | TSRBench | multi-modal time-series reasoning | TODO(Parsa) | TODO | arXiv 2601.18744, check availability (Parsa, P2-06) |
 | ChatTS evaluation sets | time-series QA (VLDB 2025) | TODO(Erfaneh) | TODO | arXiv 2412.03104, GitHub release (Erfaneh, P3-05) |
 | MMTS-Bench | multi-modal time-series QA (KDD 2026) | TODO(Hamidreza) | TODO | arXiv 2602.08588, anonymous repo (Hamidreza, P4-04) |
@@ -50,6 +50,7 @@ The TimeOmni-1 testbed is MIT. Each new benchmark has its own terms: check them 
 git submodule update --init third_party/TimeOmni-1   # upstream code, pinned
 uv pip install -e ".[infer]"                         # huggingface_hub (+ vLLM on a GPU machine)
 bash data/download_timeomni.sh                       # → data/raw/timeomni/
+bash data/download_tsaqa.sh                          # TSAQA test.parquet, pinned + checksum → data/raw/tsaqa/
 t3-sample  --config configs/e1_no_reasoning.yaml --rebuild   # shared sample from committed ids
 t3-convert --config configs/e5_tsaqa.yaml                    # Extension B benchmark → questions
 ```
