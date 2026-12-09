@@ -1,0 +1,242 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880" role="img" aria-labelledby="title desc">
+  <title id="title">P3-01 Shared Stratified Sampling Architecture</title>
+  <desc id="desc">Visual workflow of stratified_sample, build_sample, and materialize_sample in src/timeomni_t3/shared/sampler.py showing balanced 600-question sampling, sorting, seed 42, overwrite protection, and two-phase JSON reconstruction.</desc>
+
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+      .title { font-size: 21px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 11.5px; fill: #475569; }
+      .sec-label { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; fill: #475569; }
+      .card-title { font-size: 15px; font-weight: 700; fill: #0f172a; }
+      .card-sub { font-size: 10.5px; font-weight: 600; fill: #475569; }
+      .body { font-size: 11.5px; fill: #1e293b; }
+      .muted { font-size: 10.5px; fill: #475569; }
+      .code { font-size: 10.5px; fill: #0f172a; }
+      .badge-text { font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; }
+      .pill-text { font-size: 9.5px; font-weight: 600; }
+      .tbl-hdr { font-size: 10px; font-weight: 700; fill: #334155; }
+      .tbl-val { font-size: 10.5px; font-weight: 600; fill: #0f172a; }
+    </style>
+
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#059669"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#d97706"/>
+    </marker>
+
+    <filter id="shadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect x="0" y="0" width="1200" height="880" rx="12" fill="#f8fafc"/>
+
+  <!-- Header Banner -->
+  <rect x="36" y="22" width="1128" height="72" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2" filter="url(#shadow)"/>
+  <rect x="36" y="22" width="8" height="72" rx="4" fill="#2563eb"/>
+  <text x="60" y="51" class="sans title">P3-01 · Shared Stratified Sampling Architecture (TimeOmni-1)</text>
+  <text x="60" y="74" class="mono subtitle">src/timeomni_t3/shared/sampler.py  |  600 Questions (75 x 4 Tasks x 2 Splits)  |  Seed = 42  |  Key: (split, question_id)</text>
+
+  <!-- Header Right Pill -->
+  <rect x="974" y="40" width="170" height="34" rx="17" fill="#eff6ff" stroke="#93c5fd" stroke-width="1"/>
+  <text x="1059" y="60.5" text-anchor="middle" class="sans badge-text" fill="#1d4ed8">EXTENSION A SHARED BASE</text>
+
+  <!-- SECTION 1: Official Raw Inputs -->
+  <text x="40" y="118" class="sans sec-label">1. Official Testbed Inputs (Downloaded Locally, Gitignored)</text>
+
+  <rect x="36" y="128" width="546" height="84" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2" filter="url(#shadow)"/>
+  <rect x="488" y="139" width="82" height="20" rx="10" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="529" y="152.5" text-anchor="middle" class="sans badge-text" fill="#475569">GITIGNORED</text>
+  <text x="52" y="152" class="mono code" font-weight="700">data/raw/timeomni/timeomni1_id_test.json</text>
+  <text x="52" y="173" class="sans body">ID split: <tspan font-weight="700">1,606</tspan> questions  (T1: 200  |  T2: 800  |  T3: 418  |  T4: 188)</text>
+  <text x="52" y="194" class="sans muted">Loaded via official_question_path() + read_questions() (Pydantic Question)</text>
+
+  <rect x="618" y="128" width="546" height="84" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2" filter="url(#shadow)"/>
+  <rect x="1070" y="139" width="82" height="20" rx="10" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="1111" y="152.5" text-anchor="middle" class="sans badge-text" fill="#475569">GITIGNORED</text>
+  <text x="634" y="152" class="mono code" font-weight="700">data/raw/timeomni/timeomni1_ood_test.json</text>
+  <text x="634" y="173" class="sans body">OOD split: <tspan font-weight="700">2,448</tspan> questions  (T1: 899  |  T2: 800  |  T3: 476  |  T4: 273)</text>
+  <text x="634" y="194" class="sans muted">All 1,606 ID question_ids repeat in OOD -&gt; unique join key is (split, question_id)</text>
+
+  <!-- Clean Bus Routing from Raw Inputs to build_sample() and materialize_sample() -->
+  <path d="M 309 212 L 309 232 L 986 232" fill="none" stroke="#94a3b8" stroke-width="1.6"/>
+  <line x1="891" y1="212" x2="891" y2="232" stroke="#94a3b8" stroke-width="1.6"/>
+  <line x1="600" y1="232" x2="600" y2="269" stroke="#d97706" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
+  <line x1="986" y1="232" x2="986" y2="269" stroke="#059669" stroke-width="1.8" marker-end="url(#arrow-green)"/>
+
+  <!-- Bus Pill Labels (clear of Section 2 header on the left) -->
+  <rect x="614" y="239" width="136" height="19" rx="9.5" fill="#fffbeb" stroke="#fcd34d"/>
+  <text x="682" y="252" text-anchor="middle" class="mono pill-text" fill="#92400e">read_questions()</text>
+  <rect x="1000" y="239" width="144" height="19" rx="9.5" fill="#ecfdf5" stroke="#6ee7b7"/>
+  <text x="1072" y="252" text-anchor="middle" class="mono pill-text" fill="#065f46">Phase 1 raw lookup</text>
+
+  <!-- SECTION 2: Three Core Functions -->
+  <text x="40" y="261" class="sans sec-label">2. Core Functions in src/timeomni_t3/shared/sampler.py</text>
+
+  <!-- CARD A: stratified_sample() -->
+  <rect x="36" y="274" width="356" height="368" rx="10" fill="#ffffff" stroke="#93c5fd" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="36" y="274" width="356" height="50" rx="10" fill="#eff6ff"/>
+  <rect x="36" y="312" width="356" height="12" fill="#eff6ff"/>
+  <line x1="36" y1="324" x2="392" y2="324" stroke="#bfdbfe" stroke-width="1"/>
+  <text x="52" y="296" class="mono card-title" fill="#1e40af">stratified_sample()</text>
+  <text x="52" y="314" class="sans card-sub" fill="#2563eb">Pure deterministic selection (no file I/O)</text>
+
+  <text x="52" y="346" class="sans body" font-weight="700">Guards &amp; Input-Order Independence:</text>
+  <text x="52" y="365" class="sans body">• Require per_task_split &gt;= 1 &amp; non-empty input</text>
+  <text x="52" y="383" class="sans body">• Reject duplicate question_id within any split</text>
+  <text x="52" y="401" class="sans body">• Sort splits: sorted(questions_by_split)</text>
+  <text x="52" y="419" class="sans body">• Fixed task order: canonical TASKS (T1..T4)</text>
+  <text x="52" y="437" class="sans body">• Sort each cell's IDs before drawing</text>
+
+  <!-- RNG & Draw Highlight Box -->
+  <rect x="52" y="450" width="324" height="58" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="64" y="469" class="mono code" font-weight="700" fill="#1d4ed8">rng = random.Random(42)</text>
+  <text x="64" y="486" class="sans body">Draw 75 IDs/cell via rng.sample(ids, 75)</text>
+  <text x="64" y="501" class="sans muted">Fail loudly (ConfigError) if any cell &lt; 75 items</text>
+
+  <!-- Mini Balanced Strata Table -->
+  <text x="52" y="528" class="sans body" font-weight="700">Balanced Output: 600 Sorted (split, qid) Pairs</text>
+  <rect x="52" y="536" width="324" height="88" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+  <rect x="52" y="536" width="324" height="24" rx="6" fill="#e2e8f0"/>
+  <rect x="52" y="552" width="324" height="8" fill="#e2e8f0"/>
+  <text x="66" y="552" class="sans tbl-hdr">Split</text>
+  <text x="128" y="552" text-anchor="middle" class="sans tbl-hdr">T1</text>
+  <text x="176" y="552" text-anchor="middle" class="sans tbl-hdr">T2</text>
+  <text x="224" y="552" text-anchor="middle" class="sans tbl-hdr">T3</text>
+  <text x="272" y="552" text-anchor="middle" class="sans tbl-hdr">T4</text>
+  <text x="336" y="552" text-anchor="middle" class="sans tbl-hdr">Total</text>
+  <line x1="52" y1="560" x2="376" y2="560" stroke="#cbd5e1"/>
+  <text x="66" y="578" class="mono tbl-val">id</text>
+  <text x="128" y="578" text-anchor="middle" class="mono tbl-val" fill="#1d4ed8">75</text>
+  <text x="176" y="578" text-anchor="middle" class="mono tbl-val" fill="#1d4ed8">75</text>
+  <text x="224" y="578" text-anchor="middle" class="mono tbl-val" fill="#1d4ed8">75</text>
+  <text x="272" y="578" text-anchor="middle" class="mono tbl-val" fill="#1d4ed8">75</text>
+  <text x="336" y="578" text-anchor="middle" class="mono tbl-val">300</text>
+  <line x1="52" y1="590" x2="376" y2="590" stroke="#e2e8f0"/>
+  <text x="66" y="610" class="mono tbl-val">ood</text>
+  <text x="128" y="610" text-anchor="middle" class="mono tbl-val" fill="#1d4ed8">75</text>
+  <text x="176" y="610" text-anchor="middle" class="mono tbl-val" fill="#1d4ed8">75</text>
+  <text x="224" y="610" text-anchor="middle" class="mono tbl-val" fill="#1d4ed8">75</text>
+  <text x="272" y="610" text-anchor="middle" class="mono tbl-val" fill="#1d4ed8">75</text>
+  <text x="336" y="610" text-anchor="middle" class="mono tbl-val">300</text>
+
+  <!-- Call/Return Connectors between Card B and Card A -->
+  <line x1="422" y1="382" x2="395" y2="382" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+  <line x1="392" y1="510" x2="419" y2="510" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow-slate)"/>
+
+  <!-- CARD B: build_sample() -->
+  <rect x="422" y="274" width="356" height="368" rx="10" fill="#ffffff" stroke="#fcd34d" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="422" y="274" width="356" height="50" rx="10" fill="#fffbeb"/>
+  <rect x="422" y="312" width="356" height="12" fill="#fffbeb"/>
+  <line x1="422" y1="324" x2="778" y2="324" stroke="#fde68a" stroke-width="1"/>
+  <text x="438" y="296" class="mono card-title" fill="#92400e">build_sample(cfg)</text>
+  <text x="438" y="314" class="mono" font-size="9.5" font-weight="600" fill="#b45309">t3-sample --config configs/e1_no_reasoning.yaml</text>
+
+  <text x="438" y="346" class="sans body" font-weight="700">Build &amp; Format Keys:</text>
+  <text x="438" y="365" class="sans body">1. Load official splits via _require_raw_file()</text>
+  <text x="438" y="383" class="sans body">2. Call stratified_sample(..., 75, seed=42)</text>
+  <text x="438" y="401" class="sans body">3. Format keys via format_key(split, qid)</text>
+  <text x="452" y="417" class="mono muted">e.g. "id:100_event_aware_forecasting_test"</text>
+
+  <!-- Overwrite Protection Sub-panel -->
+  <rect x="438" y="432" width="324" height="148" rx="7" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.2"/>
+  <text x="450" y="452" class="sans body" font-weight="700" fill="#92400e">Overwrite Protection on sample_ids_path(cfg)</text>
+
+  <rect x="450" y="462" width="300" height="30" rx="5" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="460" y="481" class="sans body"><tspan font-weight="700" fill="#2563eb">Not found:</tspan> write_ids() -&gt; create 600-line file</text>
+
+  <rect x="450" y="499" width="300" height="30" rx="5" fill="#ecfdf5" stroke="#6ee7b7"/>
+  <text x="460" y="518" class="sans body"><tspan font-weight="700" fill="#047857">Exists &amp; matches:</tspan> preserve file (skip write)</text>
+
+  <rect x="450" y="536" width="300" height="34" rx="5" fill="#fef2f2" stroke="#fca5a5"/>
+  <text x="460" y="551" class="sans body"><tspan font-weight="700" fill="#b91c1c">Exists &amp; differs:</tspan> raise ConfigError</text>
+  <text x="460" y="564" class="sans muted" fill="#991b1b">Refuses overwrite; directs user to --rebuild</text>
+
+  <!-- Delegate footer inside Card B -->
+  <rect x="438" y="589" width="324" height="40" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="450" y="605" class="sans body">4. Delegates after successful validation</text>
+  <text x="450" y="621" class="sans body">to <tspan class="mono" font-weight="700">materialize_sample(cfg)</tspan></text>
+
+  <!-- Arrow Card B -> Card C (delegation) -->
+  <line x1="778" y1="609" x2="805" y2="609" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow-slate)"/>
+
+  <!-- CARD C: materialize_sample() -->
+  <rect x="808" y="274" width="356" height="368" rx="10" fill="#ffffff" stroke="#6ee7b7" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="808" y="274" width="356" height="50" rx="10" fill="#ecfdf5"/>
+  <rect x="808" y="312" width="356" height="12" fill="#ecfdf5"/>
+  <line x1="808" y1="324" x2="1164" y2="324" stroke="#a7f3d0" stroke-width="1"/>
+  <text x="824" y="296" class="mono card-title" fill="#065f46">materialize_sample(cfg)</text>
+  <text x="824" y="314" class="mono" font-size="9" font-weight="600" fill="#047857">t3-sample --config configs/e1_no_reasoning.yaml --rebuild</text>
+
+  <text x="824" y="346" class="sans body" font-weight="700">ID List Validation:</text>
+  <text x="824" y="365" class="sans body">• Read via read_ids() + parse_key()</text>
+  <text x="824" y="383" class="sans body">• Reject missing/empty file &amp; bad key syntax</text>
+  <text x="824" y="401" class="sans body">• Reject unknown/missing splits &amp; duplicates</text>
+
+  <!-- Two-phase validation box -->
+  <rect x="824" y="416" width="324" height="114" rx="7" fill="#f0fdf4" stroke="#34d399" stroke-width="1.2"/>
+  <text x="836" y="436" class="sans body" font-weight="700" fill="#065f46">Phase 1: Validate ALL Splits Before Writing</text>
+  <text x="836" y="455" class="sans body">• Load raw split JSONs; lookup every qid</text>
+  <text x="836" y="473" class="sans body">• Keep exact original Question objects</text>
+  <text x="836" y="491" class="sans body">• Assert count == 75 for all 4 TASKS (incl. E2)</text>
+  <text x="836" y="509" class="sans body">• Missing ID or imbalance -&gt; <tspan font-weight="700" fill="#b91c1c">ConfigError</tspan></text>
+  <text x="836" y="523" class="sans muted">Prevents partial outputs on validation failures</text>
+
+  <!-- Phase 2 write box -->
+  <rect x="824" y="542" width="324" height="84" rx="7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="836" y="562" class="sans body" font-weight="700">Phase 2: JSON Reconstruction</text>
+  <text x="836" y="581" class="sans body">• Sort requested_ids per split</text>
+  <text x="836" y="599" class="sans body">• write_questions() per split (atomic per file)</text>
+  <text x="836" y="617" class="sans muted">Identical rebuild for same raw data &amp; config</text>
+
+  <!-- Connectors from Middle Row to Bottom Artifacts (clear of Section 3 label) -->
+  <!-- Card B -> Committed ID list (lands inside x=36..584) -->
+  <line x1="486" y1="642" x2="486" y2="703" stroke="#d97706" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
+  <rect x="372" y="656" width="104" height="19" rx="9.5" fill="#fffbeb" stroke="#fcd34d"/>
+  <text x="424" y="669" text-anchor="middle" class="mono pill-text" fill="#92400e">write_ids()</text>
+
+  <!-- Committed ID list to Card C (rebuild feedback, starts inside x=36..584) -->
+  <path d="M 552 708 L 552 666 L 882 666 L 882 645" fill="none" stroke="#059669" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arrow-green)"/>
+  <rect x="646" y="656" width="144" height="19" rx="9.5" fill="#ecfdf5" stroke="#6ee7b7"/>
+  <text x="718" y="669" text-anchor="middle" class="mono pill-text" fill="#065f46">--rebuild reads IDs</text>
+
+  <!-- Card C -> Gitignored JSONs (lands inside x=616..1164) -->
+  <line x1="986" y1="642" x2="986" y2="703" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow-slate)"/>
+  <rect x="1000" y="656" width="124" height="19" rx="9.5" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="1062" y="669" text-anchor="middle" class="mono pill-text" fill="#334155">write_questions()</text>
+
+  <!-- SECTION 3: Outputs & Artifacts -->
+  <text x="40" y="695" class="sans sec-label">3. Output Artifacts (Commit IDs Only)</text>
+
+  <!-- Committed Artifact Card -->
+  <rect x="36" y="708" width="548" height="108" rx="8" fill="#ffffff" stroke="#10b981" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="486" y="719" width="84" height="20" rx="10" fill="#d1fae5" stroke="#34d399"/>
+  <text x="528" y="732.5" text-anchor="middle" class="sans badge-text" fill="#065f46">COMMITTED</text>
+  <text x="52" y="733" class="mono code" font-weight="700">data/splits/timeomni_stratified75_seed42.txt</text>
+  <text x="52" y="755" class="sans body">600 unique &lt;split&gt;:&lt;question_id&gt; lines (300 ID + 300 OOD) · LF line endings</text>
+  <text x="52" y="775" class="mono muted">LF SHA-256: d13fb3b2f0111cfdb5e62759b4eb3f108d370eee5d80f8d7150a83b903142665</text>
+  <text x="52" y="795" class="sans muted">Verified in CI without raw data by tests/test_sampler.py</text>
+
+  <!-- Gitignored Reconstructed JSONs Card -->
+  <rect x="616" y="708" width="548" height="108" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2" filter="url(#shadow)"/>
+  <rect x="1066" y="719" width="84" height="20" rx="10" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="1108" y="732.5" text-anchor="middle" class="sans badge-text" fill="#475569">GITIGNORED</text>
+  <text x="632" y="733" class="mono code" font-weight="700">data/questions/timeomni_id_stratified75_seed42.json  (300)</text>
+  <text x="632" y="753" class="mono code" font-weight="700">data/questions/timeomni_ood_stratified75_seed42.json (300)</text>
+  <text x="632" y="775" class="sans body">Original 6-field format · Identical via --rebuild (same raw data &amp; config)</text>
+  <text x="632" y="795" class="sans muted">Shared across Extension A (E1–E4); paired with E0 reproduction outputs</text>
+
+  <!-- Footer Summary Bar -->
+  <rect x="36" y="832" width="1128" height="30" rx="6" fill="#e2e8f0"/>
+  <text x="600" y="851" text-anchor="middle" class="sans muted" font-weight="600" fill="#334155">Reproducibility Guarantees:  Input-Order Independent  ·  Seed = 42  ·  Overwrite Protected  ·  Validate-Before-Write Materialization  ·  100% Sampler Coverage</text>
+</svg>
