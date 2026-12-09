@@ -15,7 +15,7 @@ A sample is committed as an **id list**. Question files are rebuilt from it, so 
 
 | Dataset | Content | Size | Fields | Where to get it (owner) |
 |---|---|---|---|---|
-| TimeOmni-1 testbed | 4 tasks, ID + OOD test sets | 4,054 questions (1,606 ID / 2,448 OOD), 8.6 MB | `question_id, problem, response, task_type, domain, system` | HF `anton-hugging/timeomni-1-testbed` (MIT): `bash data/download_timeomni.sh` (Nioosha) |
+| TimeOmni-1 testbed | 4 tasks, ID + OOD test sets | 4,054 questions (1,606 ID / 2,448 OOD), 8.6 MB | `question_id, problem, response, task_type, domain, system` | HF `anton-hugging/timeomni-1-testbed` (MIT), revision `a9ee07f541e863c1787dad65eedf420b05eaa879`; SHA-256 `d57492e653b3f5b37899c5bf4338d1bb545e7801ef79db9bd58921dd802378bd` (ID), `425c6b5ec0b512bc78a22124a0d00f2e114109d37523e5f376b9c84343850fc2` (OOD): `bash data/download_timeomni.sh` (checks both) (Nioosha) |
 | TSAQA | time-series QA | TODO(Nioosha) | TODO | HF `TSAQA/TSAQA-Benchmark` (Nioosha, P1-06) |
 | TSRBench | multi-modal time-series reasoning | TODO(Parsa) | TODO | arXiv 2601.18744, check availability (Parsa, P2-06) |
 | ChatTS evaluation sets | time-series QA (VLDB 2025) | TODO(Erfaneh) | TODO | arXiv 2412.03104, GitHub release (Erfaneh, P3-05) |
@@ -49,7 +49,7 @@ The TimeOmni-1 testbed is MIT. Each new benchmark has its own terms: check them 
 ```bash
 git submodule update --init third_party/TimeOmni-1   # upstream code, pinned
 uv pip install -e ".[infer]"                         # huggingface_hub (+ vLLM on a GPU machine)
-bash data/download_timeomni.sh                       # → data/raw/timeomni/
+bash data/download_timeomni.sh                       # → data/raw/timeomni/, SHA-256 checked
 t3-sample  --config configs/e1_no_reasoning.yaml --rebuild   # shared sample from committed ids
 t3-convert --config configs/e5_tsaqa.yaml                    # Extension B benchmark → questions
 ```
