@@ -48,5 +48,5 @@ These are questions for inspection or later experiments, not findings establishe
 
 - Guan et al., *TimeOmni-1: Incentivizing Complex Reasoning with Time Series in Large Language Models*, v3, §3.1, Table 1, and Appendix D.1–D.2. [Paper](https://arxiv.org/html/2509.24803v3).
 - Official TimeOmni-1 testbed, pinned revision `a9ee07f`. [Dataset files](https://huggingface.co/datasets/anton-hugging/timeomni-1-testbed/tree/a9ee07f).
-- Official answer parsing and scoring: [`eval/utils.py`](../../third_party/TimeOmni-1/eval/utils.py) and [`eval/get_score.py`](../../third_party/TimeOmni-1/eval/get_score.py), in the repository's pinned TimeOmni-1 submodule.
+- Official answer parsing and scoring: [`eval/utils.py`](https://github.com/AntonGuan/TimeOmni-1/blob/b0f8acae935cc0e2e1c3ee07be5b0e08e582f1dd/eval/utils.py) and [`eval/get_score.py`](https://github.com/AntonGuan/TimeOmni-1/blob/b0f8acae935cc0e2e1c3ee07be5b0e08e582f1dd/eval/get_score.py), at the TimeOmni-1 commit pinned by the repository's submodule (`b0f8aca`).
 - Project reproduction targets and evaluation conventions: [README.md](../../README.md#reproduction-targets) and [CONTRIBUTING.md](../../CONTRIBUTING.md#shared-conventions-apply-to-every-issue).
