@@ -2,9 +2,13 @@
 
 **Decision: no-go for MMTS-Bench.** There is no accessible canonical release: the paper's data repository returns HTTP 401, and the only public copy is not linked from the paper and differs from the paper's own format and subtask counts. Results on this copy could not be tied to the benchmark the paper describes.
 
-**Separate, unresolved concern: no data license.** No license is published for the MMTS-Bench data. TSRBench (P2-06) also has no stated license, so the team needs one rule for all Extension B benchmarks; this is open for the 9 Dec consultation with Ali.
+**Separate, unresolved concern: no data license.** No license is published for the MMTS-Bench data. TSRBench (P2-06) also has no stated license, so the team needs one rule for all Extension B benchmarks. This is an open question for the consultation with Ali, whose date is not set yet.
 
-**Backup: not chosen yet.** Time-MQA (TSQA) is a candidate with open issues; the TSAIA multiple-choice subset is unsuitable for our text-only protocol (see [Backup plan](#backup-plan)). The choice needs team agreement.
+**Backup: not chosen yet.** Two candidates remain, each with open points:
+- **Time-MQA (TSQA)**, real-world data, without its arithmetic questions;
+- **TimerBed**, real-world signal classification.
+
+The TSAIA multiple-choice subset is unsuitable for our text-only protocol. E7 proposes ChatTime TSQA (synthetic, PR #55), so Time-MQA no longer overlaps with another extension, and a real-world benchmark would complement E7. The choice needs team agreement (see [Backup plan](#backup-plan)).
 
 MMTS-Bench can be reconsidered if the authors publish a canonical release that matches the paper.
 
@@ -129,9 +133,26 @@ These results describe only the 563 audited questions (5.4% of the 10,455 conver
 
 Before adoption, the team needs to:
 
-- decide whether to exclude arithmetic questions or keep only those whose answers recompute correctly;
+- exclude arithmetic questions entirely (mean, extreme values and other computed quantities). The audited mean questions have a correct gold answer in only 36 of 443 cases, and the label reliability of the other arithmetic questions has not been established, so they are excluded as a group;
 - review a sample of qualitative labels;
 - accept the lack of a held-out split.
+
+### TimerBed
+
+[TimerBed](https://github.com/AdityaLab/TimerBed) ([arXiv 2411.06018](https://arxiv.org/abs/2411.06018), commit `e688d84`) turns real-world time-series classification datasets into questions for LLMs. Three of its tasks fit a lettered text-only format:
+- human activity recognition (HAR): 2,520 test items, 6 classes;
+- computer type (CTU): 250 items, 2 classes;
+- TEE: 42 items, 7 classes.
+
+Each task has separate train files for a disjoint few-shot pool. TimeOmni-1 v3 does not mention TimerBed or its source datasets.
+
+Open points:
+
+- **License:** the repository has no license. UCI HAR is CC BY 4.0, and the terms of the other source datasets were not checked. The same rule as for MMTS-Bench and TSRBench applies.
+- **Class names:** the test files hold label numbers only. For HAR, CTU and TEE the repository does not map them to class names, which are needed as options. The mapping must be confirmed from the original datasets, not guessed.
+- **Context length:** the raw series alone take about 4.8k (HAR), 7.8k (CTU) and 3.5k (TEE) tokens. Zero-shot needs a `max_model_len` of 8,192–16,384, and 3-shot needs close to 32,768.
+- **Number format:** 194 HAR rows and 2 TEE rows use scientific notation, so the series must be written as plain decimals before parsing.
+- **Scope:** TimerBed tests classification of raw signals rather than multi-step reasoning, and HAR dominates the item count, so the sample needs a cap per task.
 
 ## Backup plan
 
@@ -139,9 +160,9 @@ Proposed timeline, to be agreed by the team:
 
 | Date | Step |
 |---|---|
-| 9 Dec | Consultation with Ali: one license rule for Extension B benchmarks without a stated license (MMTS-Bench, TSRBench); whether the MMTS-Bench no-go stands; whether a replacement benchmark is required, and which candidate fits. |
-| 9–14 Dec | Validate the candidates: for Time-MQA, read a random sample of qualitative labels and fix the rule for arithmetic questions. |
-| 16 Dec | Team decision on the backup, recorded on Issue #40, at the consulting session. |
+| 9–14 Dec | Validate the candidates: for Time-MQA, read a random sample of qualitative labels (arithmetic questions excluded); for TimerBed, confirm the class names, the license terms and the context budget. |
+| Date to be set | Consultation with Ali: one license rule for Extension B benchmarks without a stated license (MMTS-Bench, TSRBench); whether the MMTS-Bench no-go stands; whether a replacement benchmark is required, and which candidate fits. |
+| After the consultation | Team decision on the backup, recorded on Issue #40. |
 | By 21 Dec | Converter and config for the chosen benchmark (end of M2). |
 | From 22 Dec | Runs with the other Extension B benchmarks (M3). |
 
