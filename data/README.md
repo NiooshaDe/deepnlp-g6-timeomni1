@@ -17,7 +17,7 @@ A sample is committed as an **id list**. Question files are rebuilt from it, so 
 |---|---|---|---|---|
 | TimeOmni-1 testbed | 4 tasks, ID + OOD test sets | 4,054 questions (1,606 ID / 2,448 OOD), 8.6 MB | `question_id, problem, response, task_type, domain, system` | HF `anton-hugging/timeomni-1-testbed` (MIT): `bash data/download_timeomni.sh` (Nioosha) |
 | TSAQA | time-series QA | TODO(Nioosha) | TODO | HF `TSAQA/TSAQA-Benchmark` (Nioosha, P1-06) |
-| TSRBench | multi-modal time-series reasoning | TODO(Parsa) | TODO | arXiv 2601.18744, check availability (Parsa, P2-06) |
+| TSRBench | time-series reasoning, 15 tasks in 4 groups; multiple choice, 2–6 options (arXiv 2601.18744) | 4,125 questions, 12 JSONL files, 127 MB | most files: `question, timeseries, name_of_series, choices, answer, domain`; perception and abductive differ (see `notes/parsa/p2-07-tsrbench-counts.md`) | HF `umd-zhou-lab/TSRBench` @ `de20bef`, **license not stated → evaluation only, never commit**: `uvx --from huggingface_hub hf download umd-zhou-lab/TSRBench --repo-type dataset --revision de20bef327be628cb79fc8f93965ba904470f3fc --local-dir data/raw/tsrbench` (Parsa) |
 | ChatTS evaluation sets | time-series QA (VLDB 2025) | TODO(Erfaneh) | TODO | arXiv 2412.03104, GitHub release (Erfaneh, P3-05) |
 | MMTS-Bench | multi-modal time-series QA (KDD 2026) | TODO(Hamidreza) | TODO | arXiv 2602.08588, anonymous repo (Hamidreza, P4-04) |
 
