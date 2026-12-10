@@ -73,23 +73,47 @@ def sample_files(workspace, question_dict, forecast_dict):
 @pytest.mark.parametrize(
     ("main", "config", "extra"),
     [
-        (cli.transform_main, "e2_no_numbers", []),
         (cli.transform_main, "e3_no_context", []),
         (cli.transform_main, "e4_shuffle_order", []),
-        (cli.transform_main, "e5_tsaqa", ["--set", "condition.name=no_numbers",
-                                          "--set", "condition.level=none"]),
         (cli.convert_main, "e5_tsaqa", []),
         (cli.convert_main, "e6_tsrbench", []),
         (cli.convert_main, "e7_chatts", []),
         (cli.convert_main, "e8_mmts_bench", []),
         (cli.infer_main, "e1_no_reasoning", []),
     ],
-    ids=["no-numbers", "no-context", "shuffle", "b-no-numbers",
+    ids=["no-context", "shuffle",
          "tsaqa", "tsrbench", "chatts", "mmts", "prefill"],
 )  # fmt: skip
 def test_stubs_exit_2(sample_files, main, config, extra):
     args = ["--config", f"configs/{config}.yaml", *sample_files["sets"], *extra]
     assert main(args) == 2
+
+
+@pytest.mark.parametrize(
+    ("config", "extra", "splits"),
+    [
+        ("e2_no_numbers", [], ("id", "ood")),
+        ("e2_no_numbers", ["--set", "condition.level=none"], ("id", "ood")),
+        (
+            "e5_tsaqa",
+            ["--set", "condition.name=no_numbers", "--set", "condition.level=none"],
+            ("test",),
+        ),
+    ],
+    ids=["no-numbers-half", "no-numbers-none", "b-no-numbers"],
+)
+def test_no_numbers_transform_writes_files(sample_files, config, extra, splits):
+    from timeomni_t3.common.config import load_config
+    from timeomni_t3.common.paths import transformed_question_path
+    from timeomni_t3.common.records import read_questions
+
+    sets = [*sample_files["sets"], *extra]
+    assert cli.transform_main(["--config", f"configs/{config}.yaml", *sets]) == 0
+    cfg = load_config(f"configs/{config}.yaml", sample_files["overrides"] + extra[1::2])
+    for split in splits:
+        out = read_questions(transformed_question_path(cfg, split))
+        assert out
+        assert all(q.task_type != "event_aware_forecasting" for q in out)
 
 
 def test_sample_cli_build_rebuild_and_validation(workspace, capsys):
@@ -122,7 +146,7 @@ def test_transform_refuses_conditions_without_a_file(workspace, capsys):
     assert "does not change the question file" in capsys.readouterr().err
 
 
-def test_stats_validates_inputs_then_hits_stub(tmp_path, prediction_dict):
+def test_stats_validates_inputs_and_writes_a_report(tmp_path, prediction_dict):
     summary = {"causality_discovery": {"overall_score": 1.0, "success_rate": 1.0,
                                        "valid_score": 1.0, "total_samples": 1,
                                        "valid_samples": 1}}  # fmt: skip
@@ -132,5 +156,6 @@ def test_stats_validates_inputs_then_hits_stub(tmp_path, prediction_dict):
         path.write_text(json.dumps([summary, {**prediction_dict, "reward": 1.0, "is_valid": True}]))
         files.append(str(path))
     args = ["--config", "configs/e0_reproduction.yaml", "--baseline", files[0], "--condition"]
-    assert cli.stats_main([*args, files[1]]) == 2
+    assert cli.stats_main([*args, files[1]]) == 0
+    assert (tmp_path / f"stats_vs_{tmp_path.name}_a.md").is_file()
     assert cli.stats_main([*args, str(tmp_path / "missing.json")]) == 1
