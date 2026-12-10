@@ -1,0 +1,81 @@
+# P2-07 · TSRBench conversion: decisions and counts (10 Dec)
+
+Source: Hugging Face `umd-zhou-lab/TSRBench`, revision `de20bef327be628cb79fc8f93965ba904470f3fc` (downloaded 7 Dec, 12 JSONL files, 4,125 questions; the converter checks the revision in the download metadata). License not stated → evaluation only, never commit the data. Code: `src/timeomni_t3/parsa/tsrbench.py`, config `configs/e6_tsrbench.yaml`. Feasibility: `p2-06-tsrbench-go-no-go.md` (conditional GO, team decision after Ali).
+
+Every question uses TimeOmni's choice-task system prompt, which is identical for Tasks 1, 2 and 4 (output format only), so `task_type = scenario_understanding` is only the label the official scorer needs.
+
+All numbers below come from the converter run on the real files (Qwen2.5 tokenizer, TimeOmni's choice-task system prompt, Qwen chat template, `max_model_len` 16,384, seed 42). Counts only, no question text.
+
+## Decisions (10 Dec)
+
+1. **Numbers: per-series fixed decimals.** Each series is printed as `[v1, v2, …]` with a fixed number of decimals: at least 2 (like the official TSRBench text pipeline, `f"{v:.2f}"`) and enough that one rounding step is ≤ 1 % of the series' standard deviation (max 6). All-whole series are printed as integers. Never an exponent (Python's `.4g` would print `1.235e-05`, and the shared parser would then miss the series). **Series inside the options use the question's decimals.** Checked on all 13,610 numeric series: no exponent, no visible loss (the one exception is a constant series with float noise).
+   - Why not `.2f`: it loses detail on small-valued series (346 causal, 221 etiological, 21 numerical series).
+   - Why not 4 significant digits (7 Dec plan): it loses detail on large values (2,723 forecasting series, e.g. `18361.16` → `18360`) and on star magnitudes.
+   - The rule does **not** change which questions fit (726 too long under all three rules): it is about faithfulness and the format cue below.
+2. **Length: drop per question.** `too_long` = prompt longer than `max_model_len` − 2,048 (answer room = RL response cap, paper Appendix H; same rule as P2-01). `max_model_len` is a config value: **16,384 is our proposal, not confirmed by the team yet.** With another value, re-run `t3-convert`; the counts change.
+3. **Few-shot: 3 solved examples (answer only) for every kept task except deductive and forecasting.** TSRBench has no reasoning traces, so examples end with `Correct answer: X`. The pool (10 per task) is split off before sampling; questions that share a series stay on one side. Each task uses the same 3 short examples for all its questions, with different gold letters where possible. A question whose few-shot prompt is too long is dropped from the sample as `too_long_fewshot`.
+   - Deductive (median 6,348 tokens) and forecasting (median 6,452) have 4 option series each; a 3-shot prompt is ≈ 4× longer and never fits. So they get zero-shot and no-numbers only. (On 10 Dec I first estimated "forecasting 84 % fits"; that draft showed only 1 of its 4 series.)
+   - **Comparisons:** zero-shot / few-shot / no-numbers are compared only on questions present in all three conditions (paired). Zero-shot vs no-numbers uses all 350.
+
+## Findings from the real files (for the report)
+
+- **Official text pipeline** (`inference/text_opensource/text_inference_opensource.py`): series as `.2f` joined by commas (raw values if the first value is not a float), options **as stored**, JSON answer format.
+- **Format cue in forecasting:** the gold option always has clean values (720/720 have ≤ 3 decimals); 1,407 of 2,160 distractors have float noise (`18519.300000000003`). "Pick at random among the clean options" = **49.2 %** (chance 25 %). Our number rule removes the cue (after conversion all options of a question have the same format, 720/720). Important for remove-the-numbers, where the options stay.
+- **Forecasting has 4 series but 1 name** (`Closing Price`). The other 3 are High, Low, Open: series 2 is the maximum and series 3 the minimum at every step in all 720 items; alphabetical order Close, High, Low, Open. We name them so.
+- **The official text script cannot run forecasting with the released data:** with 4 series and 1 `<ts><ts/>` placeholder, the prompt loop raises `IndexError` on 720/720 items, and the `try/except` skips them. So the published TSF numbers (TimeOmni 30.0 / Qwen 33.5) cannot come from this script + this data → **don't use TSF as a pipeline check.**
+- **Abductive** shows past **and** future events on purpose (infer the event in between; my 7 Dec note "show history only" was wrong). The gold event text appears word-for-word among the shown events in 14/150 questions, some option does in 17/150 (events repeat, e.g. free throws) → weak cue, not a leak. With past + future, all 150 prompts are > 14,336 tokens (median ≈ 18,000).
+- **Causal:** the 100 that fit are exactly the **Elbe Flood** sub-dataset (64 values per series). All Bavaria and East Germany questions (1,024 values) are too long. ⚠️ **Contamination warning:** Elbe Flood stations very likely overlap the East German network TimeOmni trained on (same station IDs; time period may differ). Evidence: CausalRivers (Stein et al., ICLR 2025), supplementary Fig. 4: RiversEastGermany station IDs 166–176, RiversElbeFlood 174–177 → 174–176 in both. In TSRBench itself, 26 of the 36 Elbe Flood station IDs also appear in the East Germany questions, and all 100 Elbe Flood questions use at least one of them. → **Report causal on its own line, outside the TSRBench average.**
+- **Etiological (HAR, 150 questions):** the question text says "values lie in the range [-20, 20]". The shared parser would take `[-20, 20]` as a series and remove it at level `none` (context, not series). The converter writes it as "from -20 to 20". A self-check on every question makes sure the parser finds exactly the rendered input series and options.
+- **Temporal relation:** the `Time Stamps` series and the event times in the question are text lists; they stay under remove-the-numbers (values only, option A). The 40 `too_long` questions have long series (median 713 vs 75 points) → the kept 120 are the shorter ones.
+- Small layout notes: quantitative-decision options repeat their letter (`A) SMA Crossover`, removed); 50 numerical items have no series names (`Series 1`); causal options are 5×5 0/1 matrices (written as integers); 4 quantitative items share a series with another item.
+- ECG (qualitative decision): ≈ 84,500 tokens per question → unusable at any limit ≤ 32,768.
+
+## Counts per task
+
+`n` = file size; drops in order: `too_long` → few-shot pool → `too_long_fewshot`; `available` = left for sampling; chance = mean 1/K over the sample; top letter = share of the most common gold letter in the sample ("always that letter" baseline). Tokens = median (max) prompt length in the sample.
+
+| Task | n | too_long | pool | too_long_fewshot | available | sample | options | chance % | top letter % | tokens zero-shot | tokens 3-shot |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| perception (4 TimeSeriesExam tasks) | 700 | – | – | – | 0 | 0 | | | | | |
+| qualitative decision (ECG) | 335 | 335 | 0 | 0 | 0 | 0 | | | | | |
+| abductive | 150 | 150 | 0 | 0 | 0 | 0 | | | | | |
+| causal ⚠️ (Elbe Flood only) | 300 | 200 | 10 | 0 | 90 | 39 | 4 | 25.0 | D 33.3 | 2,869 (2,998) | 10,976 (11,105) |
+| deductive | 250 | 0 | 10 | – | 240 | 39 | 4 | 25.0 | D 38.5 | 6,348 (6,390) | no few-shot |
+| etiological | 350 | 1 | 10 | 1 | 338 | 39 | 5–6 | 18.5 | A 28.2 | 1,336 (12,247) | 2,689 (13,600) |
+| event prediction | 360 | 0 | 10 | 0 | 350 | 39 | 2 | 50.0 | **B 84.6** | 766 (788) | 2,914 (2,936) |
+| inductive | 100 | 0 | 10 | 0 | 90 | 39 | 4 | 25.0 | C 35.9 | 1,698 (1,945) | 6,522 (6,769) |
+| numerical | 400 | 0 | 10 | 0 | 390 | 39 | 3–4 | 25.4 | B 30.8 | 1,038 (7,206) | 2,534 (8,702) |
+| quantitative decision | 300 | 0 | 10 | 0 | 290 | 39 | 5 | 20.0 | **E 41.0** | 2,022 (2,111) | 7,677 (7,766) |
+| temporal relation | 160 | 40 | 10 | 29 | 81 | 39 | 4 | 25.0 | A 28.2 | 3,200 (4,123) | 13,360 (14,283) |
+| forecasting | 720 | 2 | 10 | – | 708 | 38 | 4 | 25.0 | C 31.6 | 6,452 (12,214) | no few-shot |
+| **Total** | **4,125** | **728** | **90** | **30** | **2,577** | **350** | | | | | |
+
+Drops by reason: `timeseriesexam_overlap` 700 · `too_long` 728 · `too_long_fewshot` 30. Check: 700 + 728 + 90 + 30 + 2,577 = 4,125.
+
+## Sample and what we report
+
+- **Sample:** 350 questions, 39 per task (38 forecasting), seed 42, ids in `data/splits/tsrbench_test_seed42.txt`. Files: `data/questions/tsrbench_test.json` (zero-shot), `tsrbench_test_fewshot3.json` (273 questions: no deductive, no forecasting), `tsrbench_test__no_numbers_none_s42.json` from `t3-transform` (350 changed, 0 dropped; no numeric list left in any series block).
+- **TSRBench average** = the 8 tasks without causal (311 questions). Causal (39) on its own line with the contamination warning.
+- **Paired comparisons:** zero-shot vs no-numbers on all 311 (+ causal line); zero-shot vs few-shot vs no-numbers on the 6 tasks with few-shot and without causal (234 questions).
+- **Per task: always report chance and the top-letter baseline** (event prediction 84.6 %, quantitative 41.0 %). With 39 questions per task the 95 % margin is about ±15 points → conclusions at group level only.
+- **Zero-shot vs published (loose check):** valid-only accuracy, our 8 tasks, not forecasting (see finding above).
+
+## Proposed team rules for Extension B
+
+1. **Options that contain series are written in the same number format as the question's series** (TSAQA has series in the choices too). Otherwise a format difference can point to the gold option, especially under remove-the-numbers.
+2. One length rule: drop if prompt > `max_model_len` − 2,048, with a count per task (`too_long`, and `too_long_fewshot` for the few-shot file).
+3. A number list in the **context text** must not look like a series to the shared parser (check: parser series count = rendered series count).
+
+## Open
+
+- Team value of `max_model_len` (16,384 proposed; Hamidreza: validate on an L4 first). Ask Ali on 16 Dec (question 6).
+- 20-question test run on Colab: `t3-infer --config configs/e6_tsrbench.yaml --set inference.limit=20`.
+
+## Reproduce
+
+```bash
+uvx --from huggingface_hub hf download umd-zhou-lab/TSRBench --repo-type dataset \
+  --revision de20bef327be628cb79fc8f93965ba904470f3fc --local-dir data/raw/tsrbench
+uv run t3-convert --config configs/e6_tsrbench.yaml        # needs tokenizers + .hf/tokenizers/qwen2.5-7b-instruct
+uv run t3-transform --config configs/e6_tsrbench.yaml --set condition.name=no_numbers --set condition.level=none
+```
