@@ -30,7 +30,9 @@ Knobs: ``stats.bootstrap_samples``, ``stats.ci_level``, ``experiment.seed`` (the
 
 Run: ``t3-stats --config <config> --baseline <scores.json> --condition <scores.json>``. Writes
 ``stats_vs_<baseline>.md`` and ``.json`` next to the condition file. Both files must belong to
-the same split (question ids repeat between ID and OOD).
+the same split (question ids repeat between ID and OOD). Pairing is checked: a duplicate
+``question_id`` in either file, or a pair whose task or gold ``response`` differs, raises
+``ValueError`` (a transform never changes the gold answer, so this only catches wrong files).
 
 Many comparisons (tasks × splits × levels × models) are reported together: read p-values with
 care, and prefer the CI of the difference.
@@ -40,6 +42,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -141,8 +144,21 @@ class Pairing:
     only_condition: int
 
 
+def _check_unique_ids(items: Sequence[ScoredItem], side: str) -> None:
+    dup = sorted(q for q, k in Counter(x.question_id for x in items).items() if k > 1)
+    if dup:
+        shown = ", ".join(dup[:5]) + (" …" if len(dup) > 5 else "")
+        raise ValueError(f"{side}: {len(dup)} duplicate question_id(s): {shown}")
+
+
 def pair_items(baseline: Sequence[ScoredItem], condition: Sequence[ScoredItem]) -> Pairing:
-    """Join on ``question_id`` (baseline order); the task must agree on both sides."""
+    """Join on ``question_id`` (baseline order).
+
+    Raises ``ValueError`` if either side has a duplicate id, or if a pair differs in task or
+    gold ``response`` (e.g. an ID file compared with an OOD file: the ids repeat there).
+    """
+    _check_unique_ids(baseline, "baseline")
+    _check_unique_ids(condition, "condition")
     cond = {x.question_id: x for x in condition}
     pairs = []
     for a in baseline:
@@ -151,9 +167,23 @@ def pair_items(baseline: Sequence[ScoredItem], condition: Sequence[ScoredItem]) 
             continue
         if a.task_type != b.task_type:
             raise ValueError(f"{a.question_id}: task {a.task_type!r} vs {b.task_type!r}")
+        if a.response != b.response:
+            raise ValueError(
+                f"{a.question_id}: gold response differs between the two files "
+                "(different split or different questions?)"
+            )
         pairs.append((a, b))
     base_ids = {x.question_id for x in baseline}
     return Pairing(pairs, len(base_ids) - len(pairs), len(cond.keys() - base_ids))
+
+
+def is_empty_output(pred_rat: str) -> bool:
+    """Upstream ``get_score.py`` lines 72–74: ``""`` or ``"null"`` gets reward 0.0, unscored.
+
+    Only these exact values (no stripping): a whitespace-only output is scored normally and
+    gets the invalid penalty.
+    """
+    return pred_rat in ("", "null")
 
 
 def _pct(x: float) -> float:
@@ -206,8 +236,8 @@ def forecast_row(
             _pct(float(np.mean([y.is_valid for _, y in pairs]))),
         ],
         "empty_outputs": [
-            sum(not x.pred_rat.strip() for x, _ in pairs),
-            sum(not y.pred_rat.strip() for _, y in pairs),
+            sum(is_empty_output(x.pred_rat) for x, _ in pairs),
+            sum(is_empty_output(y.pred_rat) for _, y in pairs),
         ],
     }
     a_all = np.array([overall(x) for x, _ in pairs])

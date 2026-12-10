@@ -84,6 +84,24 @@ def test_pairing_counts_missing_ids_and_refuses_task_mismatch():
         stats.pair_items(base, [_item("1", "causality_discovery", 1.0, True)])
 
 
+def test_pairing_refuses_duplicate_ids_and_a_different_gold_answer():
+    q = _item("1", "decision_making", 1.0, True)
+    with pytest.raises(ValueError, match="baseline: 1 duplicate question_id"):
+        stats.pair_items([q, q], [q])
+    with pytest.raises(ValueError, match="condition: 1 duplicate question_id"):
+        stats.pair_items([q], [q, q])
+    # Same id, different gold: e.g. an ID file paired with an OOD file.
+    with pytest.raises(ValueError, match="gold response differs"):
+        stats.pair_items([q], [_item("1", "decision_making", 1.0, True, gold="B")])
+
+
+def test_empty_output_matches_upstream_exactly():
+    assert stats.is_empty_output("")
+    assert stats.is_empty_output("null")
+    assert not stats.is_empty_output(" ")  # scored normally upstream → invalid penalty
+    assert not stats.is_empty_output("None")
+
+
 FC = "event_aware_forecasting"
 
 
@@ -105,7 +123,7 @@ def _runs():
         _item("c4", "causality_discovery", 1.0, True),
         _item("f1", FC, 3.0, True, gold="[10, 10]"),
         _item("f2", FC, 0.0, False, gold="[10, 20]", pred=""),  # empty output: upstream gives 0.0
-        _item("f3", FC, 30.0, False, gold="[30, 30]", pred="<answer>[1]</answer>"),
+        _item("f3", FC, 0.0, False, gold="[30, 30]", pred="null"),  # upstream also gives 0.0
     ]
     return base, cond
 
@@ -125,7 +143,7 @@ def test_compare_items_choice_and_forecast():
     assert f["mae_both_valid"] == [2.0, 3.0]
     # The empty output is charged the penalty mean(|[10, 20]|) = 15, not upstream's 0.0.
     assert f["mae_overall"] == [pytest.approx(7 / 3, abs=1e-3), pytest.approx(16.0)]
-    assert f["empty_outputs"] == [0, 1]
+    assert f["empty_outputs"] == [0, 2]
     assert f["success_rate"] == [100.0, pytest.approx(33.33)]
 
 
