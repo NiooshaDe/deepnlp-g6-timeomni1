@@ -18,5 +18,6 @@ written, `none` leaves no series. Baselines: `p2-01-testset-analysis.md`.
 
 ## Both models
 
-- TimeOmni-1 almost never refuses at `none` (RL pays 0.1 for a refusal, more for a guess); base
-  Qwen refuses more often. Refusals are counted separately (P2-05).
+- TimeOmni-1 almost never refuses at `none`: in RL (paper Eq. 9, λ = 0.1) a well-formatted
+  refusal earns only the format part, 0.1, while a guess earns 0.1 + 0.9 × P(correct)
+  (e.g. 0.325 at chance on Task 1). Base Qwen refuses more often. Refusals are counted separately (P2-05).
