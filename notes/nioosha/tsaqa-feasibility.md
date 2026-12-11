@@ -1,4 +1,4 @@
-# TSAQA feasibility check (P1-06, 7 Dec, updated 9 Dec)
+# TSAQA feasibility check (P1-06, 7 Dec, updated 9 and 11 Dec)
 
 **Decision: go.** TSAQA is usable for Extension B. After dropping the questions whose answer is an ordering and the duplicate copies, **35,965** of the 42,000 test questions remain; we need about 350. Two points need a team decision before the conversion (P1-07): the context length for zero-shot (below, [Token lengths](#token-lengths)) and the proposals in [Proposals for the conversion](#proposals-for-the-conversion-p1-07).
 
@@ -68,11 +68,40 @@ The 7,978 `ordering` rows hold three kinds of question:
 
 ## Options per question
 
+Counted on the usable pool (35,965 questions, see below), not on all test rows. The first version of this table counted all 6,000 classification rows (4,591 with 2 options); the 6 classification duplicate copies are not in the pool.
+
 | Stratum | 2 options | 3 options | 4 options |
 |---|---|---|---|
 | every `true_or_false` stratum, and `ordering` with a T/F answer | all | – | – |
-| `classification` / `multiple_choices` | 4,591 | 535 | 874 |
+| `classification` / `multiple_choices` | 4,585 | 535 | 874 |
 | every other `multiple_choices` stratum, and `ordering` with a letter answer | – | – | all |
+
+### Option letters and header
+
+Every pool question writes its options under a `Choices:` line as `A: text`; none uses `Options:`.
+
+| Option letters | Pool questions |
+|---|---|
+| `T`, `F` | 17,942 |
+| `A`, `B`, `C`, `D` | 12,903 |
+| `A`, `B` | 4,585 |
+| `A`, `B`, `C` | 535 |
+
+TimeOmni's own choice questions use an `Options:` line, with `A.` (Tasks 1 and 2) or `A:` (Task 4). The shared problem parser (`shared/problem_parser.py`) finds options only under an `Options:` line, and only with consecutive letters `A`, `B`, `C`, …. So as released, it finds no options in any TSAQA question, and it would reject `T` / `F` even under `Options:` (`options_not_consecutive`). This decides proposals 5 and 7 below.
+
+### Series inside the choices
+
+In 5,977 pool questions the choices are themselves series: all of `data_transformation` / `multiple_choices` (2,998), `temporal_relationship` / `multiple_choices` (1,966) and `temporal_relationship` / `ordering` with a letter answer (1,013). No other stratum has them, so `source_category` already marks these questions.
+
+**Number format.** In TSRBench a format difference between the options pointed to the gold answer (P2-07). In TSAQA it does not:
+
+| Stratum | n | All choices have the input's most decimals | Chance % | Format rule % |
+|---|---|---|---|---|
+| data_transformation / multiple_choices | 2,998 | 2,820 | 25.0 | 26.1 |
+| temporal_relationship / multiple_choices | 1,966 | 1,872 | 25.0 | 25.7 |
+| temporal_relationship / ordering (letter answer) | 1,013 | 957 | 25.0 | 26.0 |
+
+Format rule: guess at random among the choices written with the same most decimals as the input series (all choices if none is). It stays at chance, so the stored format gives no cue. The choices and `input_ts` are already written alike (z-scored, at most 4 decimals), so the converter keeps both as stored.
 
 ## Duplicates and usable pool
 
@@ -89,7 +118,15 @@ A duplicate is a row with the same `task`, `question_type`, `input_ts`, `meta_in
 | `duplicate_conflicting_answers` | 0 (proposed rule: drop the whole group) |
 | **usable pool** | **35,965** |
 
-If the team chooses option 2 under [Token lengths](#token-lengths), `too_long` is added to this table.
+If the team chooses option 2 under [Token lengths](#token-lengths), `too_long` is added to this table. With a 2,048-token minimum room for few-shot, `too_long_fewshot` is added too (see [Few-shot](#few-shot-within-16384)).
+
+### The same series in several questions
+
+Duplicates above are whole prompts. Different questions can also share a series (the same list of values) with a different question:
+- All rows: 47,140 distinct input series, 668 of them in more than one row.
+- Pool: 532 series in more than one question, touching 1,226 questions (3.4 %); 769 of them share a series with a question of their own stratum. Most are in `classification` (497 questions).
+
+This matters for few-shot: an example built on the same series as the evaluated question shows the model that series with its answer. See proposal 9.
 
 ## Baselines over the usable pool
 
@@ -167,6 +204,8 @@ For each pool question, 3 examples were drawn from the same stratum (never itsel
 - None is over 16,384. 22 leave less than 2,048 tokens of room, and 2 less than 1,024.
 - Worst case (the longest question + 3 × the longest example of its stratum): 17,045, in `comparison` / `multiple_choices`. It is over the limit, but the random draw never came close.
 - If the examples include reasoning, they are longer; this is decided in P1-07.
+- **Shared series:** 1 of the 35,965 draws picked an example that shares an input series with its question. The converter will exclude such examples by rule (proposal 9), not by luck.
+- **Room for the answer:** with the team's 2,048-token minimum room, the 22 questions with less would be dropped as `too_long_fewshot` (proposal 10). That is 0.06 % of the pool, so a sample of 350 expects none.
 
 ### Team decision: questions that do not fit in 4,096
 
@@ -244,12 +283,16 @@ This is not a blocker. **Proposal:** report accuracy separately for questions wi
 2. **Stratify by `task` × `question_type`**, with `ordering` split by answer kind, and store that in `source_category` (e.g. `characterization/true_or_false`). `domain`: the single domain where there is one, `mixed` otherwise.
 3. **Question id:** the row number in `test.parquet` at the pinned revision (e.g. `tsaqa_test_000123`), because the benchmark has none.
 4. **Context length:** see [Token lengths](#token-lengths) (team decision).
-5. **True-or-false letters (team decision):** keep `T` / `F` as the option letters (the scorer accepts any letter, and the gold answer stays as released), or relabel to `A` / `B` like TimeOmni's own questions. Proposal: keep `T` / `F`.
-6. **Answer instruction (team decision):** remove the benchmark's "Respond ONLY with the letter of the correct choice (…)" sentence, which contradicts TimeOmni's system prompt (reasoning first, then the answer). It is present in all 35,965 pool questions, in five variants, so removing it is one rule with no exceptions.
+5. **True-or-false letters: relabel `T` / `F` to `A` / `B`** (`T: True.` → `A: True.`, `F: False.` → `B: False.`, gold answer mapped the same way), like TimeOmni's own questions. *Changed since 9 Dec:* I first proposed keeping `T` / `F`. The scorer would accept them, but the shared parser would not (see [Option letters and header](#option-letters-and-header)), and the remove-the-numbers transform depends on the parser. The original letter stays recoverable from the fixed mapping. Count: 17,942 pool questions.
+6. **Answer instruction: one rule for all four Extension B benchmarks.** Remove the benchmark's own answer-format instruction, keep TimeOmni's system prompt unchanged, and count the removals per benchmark. In TSAQA this is the "Respond ONLY with the letter of the correct choice (…)" sentence, which contradicts TimeOmni's system prompt (reasoning first, then the answer). It is present in all 35,965 pool questions, in five variants, so removing it is one rule with no exceptions. TSRBench has its own instruction, handled the same way.
+7. **Write the options like TimeOmni's:** an `Options:` line, then `A. text`, `B. text`, … (the same layout as Parsa's TSRBench converter). After converting, check every question with the shared parser: it must find exactly the input series (two for `comparison`) and options `A`, `B`, … that include the gold letter; any failure is counted with a named reason, never dropped silently.
+8. **Remove the numbers:** remove only the input series (both series in `comparison`), and keep the choices as they are, including series choices. Report the three strata with series in the choices (5,977 pool questions, [above](#series-inside-the-choices)) on their own rows. The main no-numbers comparison uses only the questions without series in the choices, so no numbers remain anywhere in its prompts.
+9. **Few-shot examples never share a series with an evaluated question.** Take the few-shot pool from the same test file, after sampling the evaluated questions, and leave out every question that shares an input series with any evaluated question (reason `shares_series_with_evaluated`, counted). Never draw the question itself. Alternative: take examples from TSAQA's `val` split. That needs a second pinned download, and the same series check across splits, because nothing says the splits never share a series.
+10. **Few-shot room:** follow the team rule (at least 2,048 tokens of room). Drop the questions below it as `too_long_fewshot` *before* sampling, from every condition, so zero-shot, few-shot and no-numbers use the same questions.
 
 ## Things to watch
 
-- **"Remove the numbers" condition:** in `data_transformation` and `temporal_relationship` the choices themselves are series, and `comparison` has two input series. The shared transform has to handle series inside the choices, or these questions lose their options.
+- **"Remove the numbers" condition:** handled by proposals 7 and 8. It depends on the `Options:` rewrite: without it, the parser sees no options and the transform could treat the series in the choices as input series.
 - **Label quality:** `characterization` and `comparison` questions were written and labelled by LLMs (majority vote of three models). In the paper's human check, experts agreed with 91.2 % (characterization) and 87.4 % (comparison) of the labels, so accuracy on these two tasks has a ceiling below 100 %.
 - **Normalised values:** every series is z-scored, unlike TimeOmni's series, which keep their units. Worth one sentence in the report.
 
