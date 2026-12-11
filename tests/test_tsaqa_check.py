@@ -101,6 +101,45 @@ def test_few_shot_totals_never_use_the_question_itself(rows: list[tc.Row]) -> No
     assert totals[2] == 100  # alone in its stratum: no example available
 
 
+SERIES_Q = (
+    "Which of the following choices is most likely the future continuation?\n"
+    "Respond ONLY with the letter of the correct choice (A, B, C, or D).\n\n"
+    "Choices:\nA: [0.1234, 1.5]\nB: [0.12, 1.5]\nC: [2.1234, 0.5]\nD: [1.1, 2.2]\n"
+)
+
+
+def test_option_series_and_format_rule() -> None:
+    r = row(0, SERIES_Q, "A", input_ts="[0.5, -1.2345]")
+    assert r.option_series == {
+        "A": "[0.1234, 1.5]", "B": "[0.12, 1.5]", "C": "[2.1234, 0.5]", "D": "[1.1, 2.2]"
+    }  # fmt: skip
+    assert row(1).option_series == {}
+    assert tc.max_decimals("[1, 2.25, -0.1234]") == 4 and tc.max_decimals("no numbers") == 0
+    assert tc.format_rule_accuracy(r) == 0.5  # A and C have 4 decimals, like the input
+    assert tc.format_rule_accuracy(row(0, SERIES_Q, "B", input_ts="[0.5]")) == 0.0
+    # no choice formatted like the input: guess among all four
+    assert tc.format_rule_accuracy(row(0, SERIES_Q, "D", input_ts="[1.123456]")) == 0.25
+
+
+def test_shared_series() -> None:
+    a = row(0, input_ts="[[1.0, 2.0], [3.0]]", task="comparison")
+    b = row(1, input_ts="[1.0, 2.0]")
+    c = row(2, input_ts="[5.0]")
+    assert a.series_keys == {"[1.0, 2.0]", "[3.0]"}
+    assert tc.shared_series([a, b, c]) == {"[1.0, 2.0]": [0, 1]}
+    text = tc.describe_shared_series([a, b, c], [a, b, c])
+    assert "3 distinct input series in all rows; 1 appear in more than one row" in text
+    assert "touching 2 questions (0 share a series with a question of their own stratum)" in text
+
+
+def test_describe_option_series() -> None:
+    pool = [row(0, SERIES_Q, "A", input_ts="[0.5, -1.2345]", task="temporal_relationship",
+                question_type="multiple_choices"), row(1)]  # fmt: skip
+    text = tc.describe_option_series(pool)
+    assert "1 pool questions have choices that are series" in text
+    assert "| temporal_relationship / multiple_choices | 1 | 0 | 25.0 | 50.0 |" in text
+
+
 def test_describe_rows(rows: list[tc.Row]) -> None:
     text = "\n\n".join(tc.describe_rows(rows))
     assert "7 rows." in text
@@ -115,6 +154,10 @@ def test_describe_rows(rows: list[tc.Row]) -> None:
         "7 input series in 7 rows (0 rows have more than one); 1–2 values each; at most 1" in text
     )
     assert "1 distinct ordering answers" in text
+    assert "`Choices:` header in 5 of 5 pool questions, `Options:` in 0." in text
+    assert "| F, T | 3 |" in text and "| A, B, C | 2 |" in text
+    assert "## Series inside the choices (pool)" in text
+    assert "## Series shared between questions" in text
     assert tc.input_series("[[1, 2], [3]]") == [[1.0, 2.0], [3.0]]
 
 
@@ -135,6 +178,7 @@ def test_describe_tokens_and_report(rows: list[tc.Row], tmp_path: Path) -> None:
     assert "chars vs same: 0 of 5 TSAQA prompts" in text
     assert "## Official TimeOmni-1 test set" in text
     assert "| scenario_understanding | ood | 1 |" in text and "| 1 | 1 | 1 | 1 |" in text
+    assert "0 of 5 questions drew an example that shares an input series" in text
     assert "## Few-shot estimate" in text and "## Questions that do not fit" in text
     assert "Skipped" in tc.report(rows, None, None, [])
 

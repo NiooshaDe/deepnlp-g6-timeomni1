@@ -75,6 +75,9 @@ SEED = 42
 INSTRUCTION = re.compile(r"Respond ONLY with the letter of the correct choice \([^)\n]*\)\.?")
 """The benchmark's answer instruction, which contradicts TimeOmni's system prompt."""
 OPTION_LINE = re.compile(r"(?m)^([A-Z]): ")
+CHOICES_HEADER = "Choices:"
+OPTION_SERIES = re.compile(r"(?m)^([A-Z]): (\[[^\n]*\])[ \t]*$")
+"""A choice whose text is a series (``A: [v1, v2, …]``)."""
 
 SAME, SIMILAR, UNRELATED = "same", "similar", "unrelated"
 SOURCE_OVERLAP: dict[str, tuple[str, str]] = {
@@ -130,6 +133,17 @@ class Row:
         return sorted(set(OPTION_LINE.findall(self.question)))
 
     @property
+    def option_series(self) -> dict[str, str]:
+        """Letter → series text, for the choices that are series (after ``Choices:``)."""
+        _, _, choices = self.question.rpartition(CHOICES_HEADER)
+        return dict(OPTION_SERIES.findall(choices))
+
+    @property
+    def series_keys(self) -> frozenset[str]:
+        """The input series (two for ``comparison``), as canonical JSON."""
+        return frozenset(json.dumps(s) for s in input_series(self.input_ts))
+
+    @property
     def prompt_key(self) -> tuple[str, ...]:
         """Everything the model sees: equal keys are duplicate questions."""
         return (self.task, self.question_type, self.input_ts, self.meta_info, self.question)
@@ -153,6 +167,31 @@ def input_series(value: str) -> list[list[float]]:
     if data and isinstance(data[0], list):
         return [[float(x) for x in s] for s in data]
     return [[float(x) for x in data]]
+
+
+def max_decimals(text: str) -> int:
+    """Most decimals of any number in ``text`` (0 if none has decimals)."""
+    return max((len(v.split(".")[1]) if "." in v else 0 for v in _NUMBER.findall(text)),
+               default=0)  # fmt: skip
+
+
+def format_rule_accuracy(row: Row) -> float:
+    """Expected accuracy of a no-model rule that only looks at the number format: guess at
+    random among the choices written with the same most decimals as the input series (all
+    choices if none is). For questions whose choices are series."""
+    options = row.option_series
+    target = max_decimals(row.input_ts)
+    same = [k for k, v in options.items() if max_decimals(v) == target] or list(options)
+    return 1 / len(same) if row.answer in same else 0.0
+
+
+def shared_series(rows: Iterable[Row]) -> dict[str, list[int]]:
+    """Series (canonical JSON) that appear in two or more rows → those rows' indices."""
+    seen: dict[str, list[int]] = defaultdict(list)
+    for r in rows:
+        for key in r.series_keys:
+            seen[key].append(r.index)
+    return {k: v for k, v in seen.items() if len(v) > 1}
 
 
 def strip_instruction(question: str) -> tuple[str, bool]:
@@ -227,15 +266,21 @@ def few_shot_totals(
     """Estimated few-shot prompt length per question: its own prompt + ``k`` examples drawn
     from the same stratum (never itself), each costing its user-message tokens +
     ``per_example`` (the answer line). Counts are added, not re-tokenized (± a few tokens)."""
+    return {
+        i: prompt_tokens[i] + sum(user_tokens[e.index] + per_example for e in examples)
+        for i, examples in few_shot_draw(pool, k=k, seed=seed).items()
+    }
+
+
+def few_shot_draw(pool: Sequence[Row], *, k: int, seed: int) -> dict[int, list[Row]]:
+    """For each question, ``k`` examples from its own stratum (never itself), seeded."""
     rng = random.Random(seed)
     strata = by(pool, lambda r: r.stratum)
-    totals = {}
+    draws = {}
     for r in pool:
         others = [o for o in strata[r.stratum] if o.index != r.index]
-        examples = rng.sample(others, min(k, len(others)))
-        extra = sum(user_tokens[e.index] + per_example for e in examples)
-        totals[r.index] = prompt_tokens[r.index] + extra
-    return totals
+        draws[r.index] = rng.sample(others, min(k, len(others)))
+    return draws
 
 
 # ---------------------------------------------------------------- Markdown
@@ -305,9 +350,22 @@ def describe_rows(rows: Sequence[Row]) -> list[str]:
         + table(["drop reason", "rows"], [[k, v] for k, v in sorted(drops.items())])
         + f"\n\nUsable pool: {len(pool):,} questions. Chance over the pool: "
         f"{pct(chance(pool)):.1f} %.\n\n"
-        + table(["stratum", "n", "chance %", "most common answer", "share %"],
-                [[s, len(g), pct(chance(g)), *_mc(g)] for s, g in pool_strata.items()])
+        + table(["stratum", "n", *(f"{s} options" for s in sizes), "chance %",
+                 "most common answer", "share %"],
+                [[s, len(g), *(sum(len(r.options) == n for r in g) for n in sizes),
+                  pct(chance(g)), *_mc(g)] for s, g in pool_strata.items()])
     )  # fmt: skip
+
+    letters = Counter(", ".join(r.options) for r in pool)
+    out.append(
+        "## Option letters and header (pool)\n\n"
+        f"`{CHOICES_HEADER}` header in {sum(CHOICES_HEADER in r.question for r in pool):,} of "
+        f"{len(pool):,} pool questions, `Options:` in "
+        f"{sum('Options:' in r.question for r in pool):,}.\n\n"
+        + table(["option letters", "pool questions"], letters.most_common())
+    )
+    out.append(describe_option_series(pool))
+    out.append(describe_shared_series(rows, pool))
 
     removed = Counter(m for r in rows for m in INSTRUCTION.findall(r.question))
     pool_removed = sum(strip_instruction(r.question)[1] for r in pool)
@@ -338,6 +396,48 @@ def describe_rows(rows: Sequence[Row]) -> list[str]:
 
     out.append(describe_sources(rows, pool))
     return out
+
+
+def describe_option_series(pool: Sequence[Row]) -> str:
+    """Pool questions whose choices are series, and whether the number format hints at the
+    gold choice."""
+    with_series = [r for r in pool if r.option_series]
+    lines = []
+    for s, g in by(with_series, lambda r: r.stratum).items():
+        target = [max_decimals(r.input_ts) for r in g]
+        same = sum(all(max_decimals(v) == t for v in r.option_series.values())
+                   for r, t in zip(g, target, strict=True))  # fmt: skip
+        lines.append([s, len(g), same, pct(chance(g)),
+                      pct(sum(map(format_rule_accuracy, g)) / len(g))])  # fmt: skip
+    return (
+        f"## Series inside the choices (pool)\n\n{len(with_series):,} pool questions have "
+        "choices that are series. Format rule: guess among the choices with the input "
+        "series' most decimals.\n\n"
+        + table(["stratum", "n", "all choices formatted like the input", "chance %",
+                 "format rule %"], lines)
+    )  # fmt: skip
+
+
+def describe_shared_series(rows: Sequence[Row], pool: Sequence[Row]) -> str:
+    """Series that appear in more than one question (the same values, not just the source)."""
+    every = {k for r in rows for k in r.series_keys}
+    shared_all = shared_series(rows)
+    shared_pool = shared_series(pool)
+    touched = {i for v in shared_pool.values() for i in v}
+    within: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for r in pool:
+        for key in r.series_keys:
+            within[r.stratum, key].append(r.index)
+    touched_within = {i for v in within.values() if len(v) > 1 for i in v}
+    return (
+        f"## Series shared between questions\n\n{len(every):,} distinct input series in all "
+        f"rows; {len(shared_all):,} appear in more than one row. In the pool: "
+        f"{len(shared_pool):,} series in more than one question, touching {len(touched):,} "
+        f"questions ({len(touched_within):,} share a series with a question of their own "
+        "stratum).\n\n"
+        + table(["stratum", "pool questions sharing a series"],
+                sorted(Counter(r.stratum for r in pool if r.index in touched).items()))
+    )  # fmt: skip
 
 
 def _mc(rows: Sequence[Row]) -> list[object]:
@@ -460,13 +560,18 @@ def describe_tokens(
     per_example = count(["\n<answer>A</answer>\n\n"])[0]
     totals = few_shot_totals(pool, prompt_tokens, user_tokens, k=K_SHOT,
                              per_example=per_example, seed=SEED)  # fmt: skip
+    draws = few_shot_draw(pool, k=K_SHOT, seed=SEED)
+    keys = {r.index: r.series_keys for r in pool}
+    leaks = sum(any(keys[e.index] & keys[i] for e in ex) for i, ex in draws.items())
     worst = {s: max(prompt_tokens[r.index] for r in g) + K_SHOT * (max(
         user_tokens[r.index] for r in g) + per_example) for s, g in strata.items()}  # fmt: skip
     out.append(
         f"## Few-shot estimate ({K_SHOT} examples from the same stratum, answers only, "
         f"seed {SEED})\n\n"
         f"Each example costs its user-message tokens + {per_example} for the answer line; "
-        "worst case = the longest question + 3 × the longest example of the stratum.\n\n"
+        "worst case = the longest question + 3 × the longest example of the stratum. "
+        f"{leaks:,} of {len(pool):,} questions drew an example that shares an input series "
+        "with them.\n\n"
         + table(["stratum", "n", *token_headers(FEW_SHOT_LEN), "worst case"],
                 [[s, len(g), *token_stats([totals[r.index] for r in g], FEW_SHOT_LEN), worst[s]]
                  for s, g in strata.items()]
