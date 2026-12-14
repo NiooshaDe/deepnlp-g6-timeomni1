@@ -25,7 +25,7 @@ def question_dict() -> dict:
         "problem": (
             "You are given two time series of river discharge (m^3/s). The time series of X is: "
             "[0.9, 0.86, 0.68]. The time series of Y is: [1.2, 1.1, 0.9]. Which causal "
-            "relationship holds? A) X→Y B) Y→X C) none D) both"
+            "relationship holds?\n\nOptions:\nA. X→Y\nB. Y→X\nC. none\nD. both\n"
         ),
         "response": "B",
         "task_type": "causality_discovery",

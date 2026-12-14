@@ -6,7 +6,7 @@ A transform (``remove_numbers``, ``remove_context``, ``shuffle_order``) has the 
                   ) -> tuple[list[Question], dict[str, int]]
 
 It returns the modified questions and the number of **dropped** questions per named reason
-(e.g. ``{"no_series_found": 3}``). ``t3-transform`` then calls :func:`check_transform`, so a
+(e.g. ``{"parser_issue:no_series": 3}``). ``t3-transform`` then calls :func:`check_transform`, so a
 transform can never change the gold answer, the task, the system prompt or the ids by
 accident, and every drop is counted.
 """

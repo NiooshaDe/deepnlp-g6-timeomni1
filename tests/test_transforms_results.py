@@ -17,7 +17,7 @@ def _edit(q: Question, **kw) -> Question:
 
 def test_valid_transform_counts(qs):
     after = [_edit(qs[0], problem="changed"), qs[1], qs[3]]
-    assert check_transform(qs, after, {"no_series_found": 1}) == {
+    assert check_transform(qs, after, {"parser_issue:no_series": 1}) == {
         "changed": 1,
         "unchanged": 2,
         "dropped": 1,
