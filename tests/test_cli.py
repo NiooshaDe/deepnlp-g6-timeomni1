@@ -73,8 +73,6 @@ def sample_files(workspace, question_dict, forecast_dict):
 @pytest.mark.parametrize(
     ("main", "config", "extra"),
     [
-        (cli.sample_main, "e1_no_reasoning", []),
-        (cli.sample_main, "e1_no_reasoning", ["--rebuild"]),
         (cli.transform_main, "e2_no_numbers", []),
         (cli.transform_main, "e3_no_context", []),
         (cli.transform_main, "e4_shuffle_order", []),
@@ -86,12 +84,37 @@ def sample_files(workspace, question_dict, forecast_dict):
         (cli.convert_main, "e8_mmts_bench", []),
         (cli.infer_main, "e1_no_reasoning", []),
     ],
-    ids=["sample", "sample-rebuild", "no-numbers", "no-context", "shuffle", "b-no-numbers",
+    ids=["no-numbers", "no-context", "shuffle", "b-no-numbers",
          "tsaqa", "tsrbench", "chatts", "mmts", "prefill"],
 )  # fmt: skip
 def test_stubs_exit_2(sample_files, main, config, extra):
     args = ["--config", f"configs/{config}.yaml", *sample_files["sets"], *extra]
     assert main(args) == 2
+
+
+def test_sample_cli_build_rebuild_and_validation(workspace, capsys):
+    base = ["--config", "configs/e1_no_reasoning.yaml", *workspace["sets"],
+            "--set", "data.per_task_split=2"]  # fmt: skip
+    assert cli.sample_main(base) == 0
+
+    id_file = workspace["root"] / "questions" / "timeomni_id_stratified2_seed42.json"
+    ood_file = workspace["root"] / "questions" / "timeomni_ood_stratified2_seed42.json"
+    ids_file = workspace["root"] / "splits" / "timeomni_stratified2_seed42.txt"
+    assert id_file.is_file() and ood_file.is_file() and ids_file.is_file()
+
+    before = (id_file.read_bytes(), ood_file.read_bytes())
+    id_file.unlink()
+    ood_file.unlink()
+    assert cli.sample_main([*base, "--rebuild"]) == 0
+    assert (id_file.read_bytes(), ood_file.read_bytes()) == before
+
+    id_file.unlink()
+    ood_file.unlink()
+    assert cli.sample_main([*base, "--rebuild", "--set", "data.splits=[id]"]) == 0
+    assert id_file.read_bytes() == before[0] and not ood_file.exists()
+
+    assert cli.sample_main(["--config", "configs/e0_reproduction.yaml", *workspace["sets"]]) == 1
+    assert "data.sample=stratified" in capsys.readouterr().err
 
 
 def test_transform_refuses_conditions_without_a_file(workspace, capsys):
