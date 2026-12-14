@@ -146,16 +146,40 @@ def test_transform_refuses_conditions_without_a_file(workspace, capsys):
     assert "does not change the question file" in capsys.readouterr().err
 
 
-def test_stats_validates_inputs_and_writes_a_report(tmp_path, prediction_dict):
+def test_stats_validates_inputs_and_writes_a_report(
+    tmp_path, question_dict, prediction_dict, monkeypatch, capsys
+):
+    from timeomni_t3.common.schema import RunSettings
+    from timeomni_t3.shared import stats
+
+    raw = tmp_path / "raw" / "timeomni" / "timeomni1_id_test.json"
+    raw.parent.mkdir(parents=True)
+    raw.write_text(json.dumps([question_dict]), encoding="utf-8")
+    monkeypatch.setitem(stats.OFFICIAL_SHA256, "id", stats.file_sha256(raw))
     summary = {"causality_discovery": {"overall_score": 1.0, "success_rate": 1.0,
                                        "valid_score": 1.0, "total_samples": 1,
                                        "valid_samples": 1}}  # fmt: skip
     files = []
-    for name in ("a", "b"):
-        path = tmp_path / f"{name}.json"
+    for name, condition, level, ext in (("a", "original", "na", "reproduction"),
+                                        ("b", "no_numbers", "half", "A")):  # fmt: skip
+        run = RunSettings(experiment="E0_test", person="parsa", extension=ext,
+                          condition=condition, level=level, seed=42, benchmark="timeomni",
+                          split="id", model="timeomni-1-7b", model_id="m",
+                          question_file="q.json", question_sha256="0" * 64,
+                          n_questions=1)  # fmt: skip
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "run.json").write_text(run.model_dump_json(), encoding="utf-8")
+        path = tmp_path / name / "scores.json"
         path.write_text(json.dumps([summary, {**prediction_dict, "reward": 1.0, "is_valid": True}]))
         files.append(str(path))
-    args = ["--config", "configs/e0_reproduction.yaml", "--baseline", files[0], "--condition"]
+    args = ["--config", "configs/e0_reproduction.yaml", "--set", f"data.raw_dir={tmp_path / 'raw'}",
+            "--baseline", files[0], "--condition"]  # fmt: skip
     assert cli.stats_main([*args, files[1]]) == 0
-    assert (tmp_path / f"stats_vs_{tmp_path.name}_a.md").is_file()
+    assert (tmp_path / "b" / "stats_vs_a_scores.md").is_file()
     assert cli.stats_main([*args, str(tmp_path / "missing.json")]) == 1
+    # A refused pairing is an expected error: exit 1 with a message, no traceback.
+    run_b = tmp_path / "b" / "run.json"
+    run_b.write_text(run_b.read_text().replace('"split":"id"', '"split":"ood"'), encoding="utf-8")
+    capsys.readouterr()
+    assert cli.stats_main([*args, files[1]]) == 1
+    assert "baseline is timeomni/id, condition is timeomni/ood" in capsys.readouterr().err

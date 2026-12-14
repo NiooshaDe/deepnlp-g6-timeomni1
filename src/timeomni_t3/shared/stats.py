@@ -30,9 +30,24 @@ Knobs: ``stats.bootstrap_samples``, ``stats.ci_level``, ``experiment.seed`` (the
 
 Run: ``t3-stats --config <config> --baseline <scores.json> --condition <scores.json>``. Writes
 ``stats_vs_<baseline>.md`` and ``.json`` next to the condition file. Both files must belong to
-the same split (question ids repeat between ID and OOD). Pairing is checked: a duplicate
-``question_id`` in either file, or a pair whose task or gold ``response`` differs, raises
-``ValueError`` (a transform never changes the gold answer, so this only catches wrong files).
+the same benchmark and split (question ids repeat between ID and OOD). Pairing is checked, and
+any failure raises :class:`PairingError` (``t3-stats`` exits 1):
+
+* each ``scores.json`` needs the ``run.json`` of its run folder; both runs must have the same
+  ``benchmark`` and ``split`` there, so the key is ``(split, question_id)``;
+* the **original questions** are looked up in the source file: the official test file
+  (``data/raw/timeomni/timeomni1_<split>_test.json``, whose SHA-256 must be dataset revision
+  ``a9ee07f``, :data:`OFFICIAL_SHA256`) or, for Extension B, the converted benchmark file
+  (``data/questions/<benchmark>_<split>.json``);
+* every scored answer must belong to an original question: same ``question_id``, and the fields
+  no transform changes (``response``, ``task_type``, ``domain``, ``system``) are equal; for a
+  condition that does not change the question file (:data:`UNCHANGED_PROBLEM`) the ``problem``
+  must also be byte for byte the original;
+* no duplicate ``question_id`` in either file, and at least one matched question.
+
+This catches honest mistakes (wrong split, benchmark, file or dataset revision). It does not
+prove that a ``scores.json`` was produced by its own run (copied or edited files): binding
+outputs and scores to their run is a separate pipeline issue (``common/upstream.py``).
 
 Many comparisons (tasks × splits × levels × models) are reported together: read p-values with
 care, and prefer the CI of the difference.
@@ -52,10 +67,35 @@ import numpy as np
 import numpy.typing as npt
 
 from timeomni_t3.common.config import ExperimentConfig
-from timeomni_t3.common.records import atomic_write, read_scores
-from timeomni_t3.common.schema import FORECAST_TASK, TASKS, ScoredItem, parse_series
+from timeomni_t3.common.paths import official_question_path
+from timeomni_t3.common.records import atomic_write, file_sha256, read_questions, read_scores
+from timeomni_t3.common.schema import (
+    FORECAST_TASK,
+    TASKS,
+    Question,
+    RunSettings,
+    ScoredItem,
+    parse_series,
+)
+from timeomni_t3.common.upstream import RUN_FILE
 
 _CHUNK = 1000  # bootstrap resamples drawn at once (keeps memory small)
+
+OFFICIAL_SHA256: dict[str, str] = {
+    "id": "d57492e653b3f5b37899c5bf4338d1bb545e7801ef79db9bd58921dd802378bd",
+    "ood": "425c6b5ec0b512bc78a22124a0d00f2e114109d37523e5f376b9c84343850fc2",
+}
+"""SHA-256 of the official test files at dataset revision ``a9ee07f`` (the same values as
+``data/download_timeomni.sh``, PR #56)."""
+UNCHANGED_PROBLEM: tuple[str, ...] = ("original", "no_reasoning", "zero_shot")
+"""Conditions that give the model the source questions unchanged (``no_reasoning`` changes the
+inference, not the file)."""
+SAME_FIELDS: tuple[str, ...] = ("response", "task_type", "domain", "system")
+"""Question fields that no transform, conversion or few-shot file changes."""
+
+
+class PairingError(ValueError):
+    """The two runs can't be paired: different questions, files or splits."""
 
 
 # ---------------------------------------------------------------- building blocks
@@ -148,14 +188,14 @@ def _check_unique_ids(items: Sequence[ScoredItem], side: str) -> None:
     dup = sorted(q for q, k in Counter(x.question_id for x in items).items() if k > 1)
     if dup:
         shown = ", ".join(dup[:5]) + (" …" if len(dup) > 5 else "")
-        raise ValueError(f"{side}: {len(dup)} duplicate question_id(s): {shown}")
+        raise PairingError(f"{side}: {len(dup)} duplicate question_id(s): {shown}")
 
 
 def pair_items(baseline: Sequence[ScoredItem], condition: Sequence[ScoredItem]) -> Pairing:
     """Join on ``question_id`` (baseline order).
 
-    Raises ``ValueError`` if either side has a duplicate id, or if a pair differs in task or
-    gold ``response`` (e.g. an ID file compared with an OOD file: the ids repeat there).
+    Raises :class:`PairingError` if either side has a duplicate id, or if a pair differs in task
+    or gold ``response``. Both sides must come from the same split (see :func:`compare`).
     """
     _check_unique_ids(baseline, "baseline")
     _check_unique_ids(condition, "condition")
@@ -166,9 +206,9 @@ def pair_items(baseline: Sequence[ScoredItem], condition: Sequence[ScoredItem]) 
         if b is None:
             continue
         if a.task_type != b.task_type:
-            raise ValueError(f"{a.question_id}: task {a.task_type!r} vs {b.task_type!r}")
+            raise PairingError(f"{a.question_id}: task {a.task_type!r} vs {b.task_type!r}")
         if a.response != b.response:
-            raise ValueError(
+            raise PairingError(
                 f"{a.question_id}: gold response differs between the two files "
                 "(different split or different questions?)"
             )
@@ -270,6 +310,12 @@ def compare_items(
 ) -> dict[str, Any]:
     """Per-task comparison of two scored runs of the same split."""
     pairing = pair_items(baseline, condition)
+    if not pairing.pairs:
+        raise PairingError(
+            "the two runs have no question_id in common: nothing to compare "
+            f"({pairing.only_baseline} only in baseline, "
+            f"{pairing.only_condition} only in condition)"
+        )
     tasks: dict[str, Any] = {}
     for task in TASKS:
         pairs = [(a, b) for a, b in pairing.pairs if a.task_type == task]
@@ -300,6 +346,11 @@ def render_markdown(result: dict[str, Any], baseline: str, condition: str) -> st
         f"{result['bootstrap_samples']} resamples, {level} % CI, seed {result['seed']}. "
         "Differences are condition − baseline."
     )
+    if "original_questions" in result:
+        intro += (
+            f" Questions: {result['benchmark']} / {result['split']}, checked against "
+            f"`{result['original_questions']}` (SHA-256 {result['original_sha256'][:12]}…)."
+        )
     lines = [f"# Paired comparison: `{condition}` vs `{baseline}`", "", intro, ""]
     choice = {t: r for t, r in result["tasks"].items() if t != FORECAST_TASK}
     if choice:
@@ -354,11 +405,82 @@ def render_markdown(result: dict[str, Any], baseline: str, condition: str) -> st
     return "\n".join(lines)
 
 
+def read_run(scores: Path) -> RunSettings:
+    """The ``run.json`` next to a ``scores.json`` (same run folder)."""
+    path = Path(scores).parent / RUN_FILE
+    if not path.is_file():
+        raise PairingError(f"{scores}: no {RUN_FILE} in its folder, so its split is unknown")
+    return RunSettings.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def original_question_path(cfg: ExperimentConfig, run: RunSettings) -> Path:
+    """The source questions of a run: the official test file, or the converted benchmark."""
+    if run.benchmark == "timeomni":
+        return official_question_path(cfg, run.split)
+    return Path(cfg.data.question_dir) / f"{run.benchmark}_{run.split}.json"
+
+
+def load_originals(
+    cfg: ExperimentConfig, run: RunSettings
+) -> tuple[Path, str, dict[str, Question]]:
+    """Read and check a run's source questions; return ``(path, sha256, {id: question})``."""
+    path = original_question_path(cfg, run)
+    if not path.is_file():
+        raise PairingError(f"original questions not found: {path}")
+    digest = file_sha256(path)
+    if run.benchmark == "timeomni" and digest != OFFICIAL_SHA256.get(run.split):
+        raise PairingError(
+            f"{path}: SHA-256 {digest} is not dataset revision a9ee07f; "
+            "run bash data/download_timeomni.sh"
+        )
+    return path, digest, {q.question_id: q for q in read_questions(path)}
+
+
+def check_against_originals(
+    items: Sequence[ScoredItem],
+    originals: dict[str, Question],
+    *,
+    side: str,
+    unchanged_problem: bool,
+) -> None:
+    """Every scored answer must belong to one original question (see the module docstring)."""
+    for x in items:
+        o = originals.get(x.question_id)
+        if o is None:
+            raise PairingError(f"{side}: {x.question_id} is not in the original questions")
+        for field in SAME_FIELDS:
+            if getattr(x, field) != getattr(o, field):
+                raise PairingError(
+                    f"{side}: {x.question_id}: {field} differs from the original question "
+                    "(different split, benchmark or file?)"
+                )
+        if unchanged_problem and x.problem != o.problem:
+            raise PairingError(
+                f"{side}: {x.question_id}: problem differs from the original question, but "
+                "this condition does not change the question file"
+            )
+
+
 def compare(cfg: ExperimentConfig, baseline: Path, condition: Path) -> Path:
     """Compare two ``scores.json`` files per task; write a summary next to ``condition``."""
     baseline, condition = Path(baseline), Path(condition)
+    base_run, cond_run = read_run(baseline), read_run(condition)
+    if (base_run.benchmark, base_run.split) != (cond_run.benchmark, cond_run.split):
+        raise PairingError(
+            f"baseline is {base_run.benchmark}/{base_run.split}, condition is "
+            f"{cond_run.benchmark}/{cond_run.split}: only runs on the same benchmark and split "
+            "can be paired"
+        )
+    source, digest, originals = load_originals(cfg, base_run)
     _, base_items = read_scores(baseline)
     _, cond_items = read_scores(condition)
+    for side, run, items in (
+        ("baseline", base_run, base_items),
+        ("condition", cond_run, cond_items),
+    ):
+        check_against_originals(
+            items, originals, side=side, unchanged_problem=run.condition in UNCHANGED_PROBLEM
+        )
     result = compare_items(
         base_items,
         cond_items,
@@ -366,7 +488,14 @@ def compare(cfg: ExperimentConfig, baseline: Path, condition: Path) -> Path:
         level=cfg.stats.ci_level,
         seed=cfg.experiment.seed,
     )
-    result |= {"baseline": str(baseline), "condition": str(condition)}
+    result |= {
+        "baseline": str(baseline),
+        "condition": str(condition),
+        "benchmark": base_run.benchmark,
+        "split": base_run.split,
+        "original_questions": str(source),
+        "original_sha256": digest,
+    }
     name = f"{baseline.parent.name}_{baseline.stem}".replace(" ", "_")
     out = condition.parent / f"stats_vs_{name}.md"
     atomic_write(out, render_markdown(result, str(baseline), str(condition)))
