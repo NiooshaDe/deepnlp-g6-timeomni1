@@ -34,7 +34,7 @@ def test_commands_mirror_the_upstream_run_script():
     )
     assert [c.env["CUDA_VISIBLE_DEVICES"] for c in cmds] == ["2", "3"]
     argv = cmds[1].argv
-    assert argv[1].endswith("eval/inference.py")
+    assert Path(argv[1]).as_posix().endswith("eval/inference.py")
     opts = dict(zip(argv[2::2], argv[3::2], strict=False))
     assert opts["--model_dir"] == "anton-hugging/TimeOmni-1-7B"
     assert opts["--proc_total"] == "2" and opts["--proc_id"] == "1"

@@ -116,8 +116,9 @@ t3-infer  --config configs/e0_reproduction.yaml --set inference.limit=20   # 20-
 t3-infer  --config configs/e0_reproduction.yaml                        # reproduction: 2 models × ID + OOD
 t3-score  --config configs/e0_reproduction.yaml                        # get_score.py → scores.json + 16 CSV rows
 
-t3-sample --config configs/e1_no_reasoning.yaml                        # build the shared sample (Erfaneh, once)
-t3-sample --config configs/e1_no_reasoning.yaml --rebuild              # everyone: rebuild it from the committed ids
+t3-sample --config configs/e1_no_reasoning.yaml                        # build shared 600-question sample once (writes data/splits/)
+t3-sample --config configs/e1_no_reasoning.yaml --rebuild              # rebuild local JSONs from data/splits/timeomni_stratified75_seed42.txt
+t3-sample --config configs/e1_no_reasoning.yaml --rebuild --set 'data.splits=[id]'  # rebuild one split only
 t3-infer  --config configs/e1_no_reasoning.yaml                        # no reasoning: prefilled copy of inference.py
 t3-transform --config configs/e2_no_numbers.yaml --set condition.level=none   # numbers removed
 t3-transform --config configs/e3_no_context.yaml                       # half of the context removed
@@ -135,7 +136,7 @@ t3-stats   --config configs/e2_no_numbers.yaml --baseline outputs/E0_reproductio
 <!-- Each person adds their own entry here (ALL-02). -->
 - **Nioosha** – prefill inference, TSAQA: TODO(Nioosha)
 - **Parsa** – test-set analysis, remove the numbers, statistics, TSRBench: TODO(Parsa)
-- **Erfaneh** – stratified sample, remove the context, ChatTS: TODO(Erfaneh)
+- **Erfaneh** – stratified sample (`P3-01`, `data/splits/timeomni_stratified75_seed42.txt`, see `notes/erfaneh/stratified-sample.md`); remove the context, ChatTS: TODO(Erfaneh)
 - **Hamidreza** – shuffle the time order, MMTS-Bench, Colab demo: TODO(Hamidreza)
 
 ## Compute
