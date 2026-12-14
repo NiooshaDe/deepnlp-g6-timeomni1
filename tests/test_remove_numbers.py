@@ -17,7 +17,7 @@ SCENARIO = (
 )
 CAUSALITY = (
     "The time series of AAA1 is: [4.12, 3.8, 3.44, 3.1], The time series of BBB2 is "
-    "[7.55,7.31,7]. Please identify the causal relationships between the two measurement "
+    "[7.55,7.31,7,6.98]. Please identify the causal relationships between the two measurement "
     "stations? The data is collected every 12 hours totally 4 points each series.\n\n\n"
     "Options:\nA. AAA1 and BBB2 are not causal.\nB. BBB2 is the cause and AAA1 is the effect.\n"
     "C. AAA1 is the cause and BBB2 is the effect.\n"
@@ -49,7 +49,7 @@ def test_none_replaces_every_series(cfg):
     )
     assert out.problem.count(OMITTED) == 2
     assert out.problem == CAUSALITY.replace("[4.12, 3.8, 3.44, 3.1]", OMITTED).replace(
-        "[7.55,7.31,7]", OMITTED
+        "[7.55,7.31,7,6.98]", OMITTED
     )
     after = parse_problem(out)
     assert after.series == ()
@@ -60,8 +60,8 @@ def test_half_cuts_each_series_on_its_own(cfg):
     (out,), _ = transform(
         [_q(CAUSALITY, "causality_discovery", "B")], level="half", seed=0, cfg=cfg
     )
-    assert [s.items for s in parse_problem(out).series] == [("4.12", "3.8"), ("7.55",)]
-    assert "[7.55]" in out.problem  # the "," separator of that series is kept
+    assert [s.items for s in parse_problem(out).series] == [("4.12", "3.8"), ("7.55", "7.31")]
+    assert "[7.55,7.31]" in out.problem  # the "," separator of that series is kept
 
 
 def test_a_single_value_is_never_cut_to_nothing():
@@ -86,9 +86,50 @@ def test_passes_the_common_transform_checks(level):
     ]
     out, drops, counts = run_transform(transform, qs, cfg)
     assert [q.question_id for q in out] == ["1", "3"]
-    assert drops == {"no_series_found": 1, "forecasting_not_supported": 1}
+    assert drops == {"parser_issue:no_series": 1, "forecasting_not_supported": 1}
     assert counts == {"changed": 2, "unchanged": 0, "dropped": 2}
     assert [q.response for q in out] == ["C", "B"]
+
+
+def test_question_with_a_parser_issue_is_dropped_not_half_transformed(cfg):
+    # Options under "Choices:" are not found, so at "none" the option series would be removed
+    # too. Such a question is dropped and counted, never transformed.
+    choices = (
+        "Time series: [1.5, 2.5, 3.5, 4.5]\nWhich series is its first difference?\n\n"
+        "Choices:\nA: [1.0, 1.0, 1.0]\nB: [2.0, 0.5, 1.0]\n"
+    )
+    q = _q(choices, "scenario_understanding", "A")
+    assert "options_not_found" in parse_problem(q).issues
+    for level in ("half", "none"):
+        out, drops = transform([q], level=level, seed=0, cfg=cfg)
+        assert out == []
+        assert drops == {"parser_issue:options_not_found": 1}
+    out, drops, counts = run_transform(transform, [q, _q(SCENARIO, qid="2")], cfg)
+    assert [x.question_id for x in out] == ["2"]
+    assert counts == {"changed": 1, "unchanged": 0, "dropped": 1}
+
+
+def test_every_drop_reason_is_named():
+    from timeomni_t3.shared.problem_parser import ISSUES
+    from timeomni_t3.shared.remove_numbers import BLOCKING_ISSUES, DROP_REASONS
+
+    assert "no_series_found" not in DROP_REASONS  # one name only: parser_issue:no_series
+    assert set(BLOCKING_ISSUES) <= ISSUES.keys()
+    assert {f"parser_issue:{k}" for k in BLOCKING_ISSUES} <= DROP_REASONS.keys()
+
+
+def test_issues_that_do_not_touch_series_or_options_are_transformed(cfg):
+    # TSRBench style: no sentence ending in "?" (question_not_found), and a stated length that
+    # differs from the series (length_mismatch). Series and options are found correctly.
+    text = (
+        "Identify the activity. The input length is:4.\nSeries: [0.5, 1.5, 2.5]\n\n"
+        "Options:\nA. Walking\nB. Sitting\n"
+    )
+    q = _q(text, "scenario_understanding", "B")
+    assert set(parse_problem(q).issues) == {"question_not_found", "length_mismatch"}
+    (out,), drops = transform([q], level="none", seed=0, cfg=cfg)
+    assert drops == {}
+    assert out.problem == text.replace("[0.5, 1.5, 2.5]", OMITTED)
 
 
 def test_input_is_not_changed_and_bad_level_is_refused(cfg):

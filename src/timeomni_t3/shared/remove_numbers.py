@@ -20,8 +20,17 @@ transform removes **values only**. If the team chooses to edit them too (option 
 argument of :meth:`~timeomni_t3.shared.problem_parser.ParsedProblem.rebuild`
 (``length_values=…``) in :func:`transform`.
 
-Questions are dropped only with a named reason (:data:`DROP_REASONS`). The transform is
-deterministic; ``seed`` is accepted for the common transform signature and not used.
+Questions are dropped only with a named reason (:data:`DROP_REASONS`). A problem whose series
+or options the shared parser cannot read safely (:data:`BLOCKING_ISSUES`, e.g.
+``options_not_found`` when the options are not under an ``Options:`` line) is dropped as
+``parser_issue:<issue>``, never transformed half-read: otherwise ``none`` could also remove
+series inside unrecognised options. A problem without a series is ``parser_issue:no_series``.
+The other parser issues don't touch what the transform reads or changes, so those questions are
+transformed normally: ``question_not_found`` (no sentence ending in ``?``: 158 of the 350
+TSRBench sample questions, all with correctly found series and options) and
+``length_mismatch`` (option A keeps the length sentences anyway).
+The transform is deterministic; ``seed`` is accepted for the common transform signature and
+not used.
 
 Run: ``t3-transform --config configs/e2_no_numbers.yaml`` (``--set condition.level=none`` for
 the other level). Output: :func:`timeomni_t3.common.paths.transformed_question_path`.
@@ -33,14 +42,27 @@ from collections import Counter
 
 from timeomni_t3.common.config import ExperimentConfig
 from timeomni_t3.common.schema import FORECAST_TASK, Question
-from timeomni_t3.shared.problem_parser import ParsedProblem, parse_problem
+from timeomni_t3.shared.problem_parser import ISSUES, ParsedProblem, parse_problem
 
 OMITTED = "[series omitted]"
 LEVELS: tuple[str, ...] = ("half", "none")
+BLOCKING_ISSUES: tuple[str, ...] = (
+    "no_series",
+    "options_not_found",
+    "options_not_consecutive",
+    "irregular_series_format",
+)
+"""Parser issues that make the transform unsafe: no series to cut, or series / options that
+may be misread (keys of :data:`~timeomni_t3.shared.problem_parser.ISSUES`)."""
 DROP_REASONS: dict[str, str] = {
-    "no_series_found": "the problem has no list of numbers outside the options",
     "forecasting_not_supported": "event-aware forecasting is not part of this condition",
+    **{
+        f"parser_issue:{k}": f"the parser could not read it safely: {ISSUES[k]}"
+        for k in BLOCKING_ISSUES
+    },
 }
+"""One reason per dropped question. With several blocking issues, the first one in
+:data:`BLOCKING_ISSUES` is counted."""
 
 
 def cut_series(parsed: ParsedProblem, level: str) -> list[str]:
@@ -66,8 +88,9 @@ def transform(
             drops["forecasting_not_supported"] += 1
             continue
         parsed = parse_problem(q)
-        if not parsed.series:
-            drops["no_series_found"] += 1
+        blocking = [i for i in BLOCKING_ISSUES if i in parsed.issues]
+        if blocking:
+            drops[f"parser_issue:{blocking[0]}"] += 1
             continue
         problem = parsed.rebuild(series=cut_series(parsed, level))
         out.append(q.model_copy(update={"problem": problem}))
