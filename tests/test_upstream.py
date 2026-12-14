@@ -38,7 +38,7 @@ def test_commands_mirror_the_upstream_run_script():
     opts = dict(zip(argv[2::2], argv[3::2], strict=False))
     assert opts["--model_dir"] == "anton-hugging/TimeOmni-1-7B"
     assert opts["--proc_total"] == "2" and opts["--proc_id"] == "1"
-    assert opts["--max_model_len"] == "4096" and opts["--output_path"].endswith("outputs.json")
+    assert opts["--max_model_len"] == "16384" and opts["--output_path"].endswith("outputs.json")
     assert argv[-1] == "--enforce_eager"
     assert prediction_files(run_dir, 2) == [run_dir / "outputs0.json", run_dir / "outputs1.json"]
 

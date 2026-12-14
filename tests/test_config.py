@@ -73,7 +73,6 @@ def test_overrides():
         ("e1_no_reasoning", "data.sample=full", "stratified"),
         ("e1_no_reasoning", "condition.level=half", "condition.level"),
         ("e2_no_numbers", "data.tasks=[event_aware_forecasting]", "no_numbers excludes"),
-        ("e5_tsaqa", "condition.name=few_shot", "max_model_len"),
         ("e5_tsaqa", "data.benchmark=timeomni", "data.splits"),
         ("e5_tsaqa", "condition.extension=A", "condition.name"),
     ],
@@ -83,10 +82,15 @@ def test_bad_values_rejected(path, override, match):
         load_config(f"configs/{path}.yaml", [override])
 
 
-def test_few_shot_with_longer_context_is_fine():
-    cfg = load_config(
-        "configs/e5_tsaqa.yaml", ["condition.name=few_shot", "inference.max_model_len=16384"]
-    )
+def test_few_shot_does_not_fit_in_the_upstream_default_context():
+    with pytest.raises(ConfigError, match="max_model_len"):
+        load_config(
+            "configs/e5_tsaqa.yaml", ["condition.name=few_shot", "inference.max_model_len=4096"]
+        )
+
+
+def test_few_shot_with_the_config_context_is_fine():
+    cfg = load_config("configs/e5_tsaqa.yaml", ["condition.name=few_shot"])
     assert condition_question_path(cfg, "test").name == "tsaqa_test_fewshot3.json"
 
 
