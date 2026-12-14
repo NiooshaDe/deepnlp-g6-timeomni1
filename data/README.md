@@ -19,7 +19,7 @@ A sample is committed as an **id list**. Question files are rebuilt from it, so 
 | TSAQA | time-series QA: 6 tasks, `question_type` `multiple_choices` / `true_or_false` / `ordering`, 13 domains | 42,000 test questions (210,000 with train and val), `test.parquet` 80 MB; 35,965 usable | `task, question_type, input_ts, meta_info, question, answer, domain, dataset, raw_ts` (no id: ids are row numbers) | HF `TSAQA/TSAQA-Benchmark` (MIT), revision `883dcb0f96e0d1c8fd3806f35548ff1f2058a9cd`, `test.parquet` SHA-256 `08946f6c3e5ee636eda60f5bc920fbda45c7d50ac083286431aba896f4531594`: `bash data/download_tsaqa.sh` → `data/raw/tsaqa/`; see `notes/nioosha/tsaqa-feasibility.md` (Nioosha, P1-06) |
 | TSRBench | multi-modal time-series reasoning | TODO(Parsa) | TODO | arXiv 2601.18744, check availability (Parsa, P2-06) |
 | ChatTS evaluation sets | time-series QA (VLDB 2025) | TODO(Erfaneh) | TODO | arXiv 2412.03104, GitHub release (Erfaneh, P3-05) |
-| MMTS-Bench | multi-modal time-series QA (KDD 2026) | TODO(Hamidreza) | TODO | arXiv 2602.08588, anonymous repo (Hamidreza, P4-04) |
+| MMTS-Bench | multi-modal time-series QA (KDD 2026) | 2,424 questions (2,032 lettered, 392 numerical), 5 CSV files | `num, qa_type, task_type, question, option, answer, domain, freq, value` and metadata | arXiv 2602.08588; official repo HTTP 401, no data license. Unofficial copy: HF Space `MMTS-Bench/MMTS-Bench-Explorer` at `ab6d1eb`. **No-go**: see `notes/hamidreza/mmts-bench-feasibility.md` (Hamidreza, P4-04) |
 
 Questions per task in the official test set:
 
