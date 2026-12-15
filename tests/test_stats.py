@@ -1,6 +1,8 @@
 """Paired statistics: bootstrap CIs, McNemar, and the per-task comparison report."""
 
 import json
+import re
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -315,3 +317,9 @@ def test_extension_b_runs_use_the_converted_benchmark_file(tmp_path):
     data = json.loads(md.with_suffix(".json").read_text(encoding="utf-8"))
     assert data["original_questions"] == str(converted)
     assert data["paired"] == 7
+
+
+def test_official_sha256_is_the_same_as_in_the_download_script():
+    script = Path("data/download_timeomni.sh").read_text(encoding="utf-8")
+    found = dict(re.findall(r'^(ID|OOD)_SHA256="([0-9a-f]{64})"$', script, flags=re.MULTILINE))
+    assert {k.lower(): v for k, v in found.items()} == stats.OFFICIAL_SHA256
