@@ -1,0 +1,287 @@
+"""P4-01 Task 4 analysis, on synthetic run folders (no real model output is used or produced)."""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from timeomni_t3.common.config import load_config
+from timeomni_t3.common.paths import run_path
+from timeomni_t3.common.schema import Question, RunSettings, ScoredItem
+from timeomni_t3.hamidreza import task4_analysis as t4
+from timeomni_t3.shared import stats
+
+SYSTEM = "Output Format:\n<think>…</think>\n<answer>…</answer>"
+E0 = "configs/e0_reproduction.yaml"
+
+
+def _question(i: int, split: str, task: str = t4.TASK) -> Question:
+    gold = "ABCD"[i % 4] if task != "event_aware_forecasting" else "[1, 2]"
+    peak, month = ("0.5", "2024-05") if i % 3 else ("0.54", "2023-07")
+    return Question(
+        question_id=f"{i}_{task}_test",
+        problem=(
+            f"SYNTHETIC {split} {i}. Load from {month}-14 00:00. "
+            f"Peak rate {peak} $/kWh (hours 15-19). Options: A: x"
+        ),
+        response=gold,
+        task_type=task,
+        domain="energy_battery_arbitrage" if task == t4.TASK else "synthetic",
+        system=SYSTEM,
+    )
+
+
+def _originals(split: str) -> list[Question]:
+    n = t4.OFFICIAL_N[split]
+    return [_question(i, split) for i in range(n)] + [
+        _question(i, split, "causality_discovery") for i in range(5)
+    ]
+
+
+def _scored(q: Question, cls: str) -> ScoredItem:
+    pred = {
+        "correct": f"<answer>{q.response}</answer>",
+        "incorrect": "<answer>Z</answer>",
+        "invalid_empty": "",
+        "invalid_unextracted": "I am not sure.",
+    }[cls]
+    return ScoredItem(
+        **q.model_dump(exclude={"source_category"}),
+        pred_rat=pred,
+        reward=1.0 if cls == "correct" else 0.0,
+        is_valid=cls in ("correct", "incorrect"),
+    )
+
+
+def _write_run(
+    folder: Path,
+    items: list[ScoredItem],
+    *,
+    model: str,
+    split: str,
+    label: dict[str, str] | None = None,
+) -> None:
+    """``label`` overrides what run.json records (to simulate a mislabelled run)."""
+    label = label or {}
+    run = RunSettings(
+        experiment="E0_reproduction",
+        person="nioosha",
+        extension="reproduction",
+        condition=label.get("condition", "original"),
+        level="na",
+        seed=42,
+        benchmark="timeomni",
+        split=label.get("split", split),
+        model=label.get("model", model),
+        model_id="synthetic",
+        question_file="data/raw/timeomni/x.json",
+        question_sha256="0" * 64,
+        n_questions=len(items),
+    )
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "run.json").write_text(run.model_dump_json(), encoding="utf-8")
+    summary = {}
+    for task in {x.task_type for x in items}:
+        xs = [x for x in items if x.task_type == task]
+        valid = [x for x in xs if x.is_valid]
+        summary[task] = {
+            "overall_score": sum(x.reward for x in xs) / len(xs),
+            "success_rate": len(valid) / len(xs),
+            "valid_score": sum(x.reward for x in valid) / len(valid) if valid else 0.0,
+            "total_samples": len(xs),
+            "valid_samples": len(valid),
+        }
+    rows = [summary, *(x.model_dump(mode="json") for x in items)]
+    (folder / "scores.json").write_text(json.dumps(rows), encoding="utf-8")
+
+
+PATTERN = ["correct", "correct", "incorrect", "invalid_empty", "invalid_unextracted"]
+
+
+@pytest.fixture
+def workspace(tmp_path, monkeypatch):
+    """Synthetic official files (pinned in the test) and four scored E0 runs."""
+    raw = tmp_path / "raw"
+    for split in ("id", "ood"):
+        f = raw / "timeomni" / f"timeomni1_{split}_test.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps([q.model_dump(mode="json") for q in _originals(split)]))
+        monkeypatch.setitem(stats.OFFICIAL_SHA256, split, stats.file_sha256(f))
+    sets = [f"data.raw_dir={raw}", f"output.dir={tmp_path / 'out'}"]
+    cfg = load_config(E0, sets)
+    for model in cfg.model.names:
+        for split in ("id", "ood"):
+            items = [_scored(q, PATTERN[i % 5]) for i, q in enumerate(_originals(split))]
+            _write_run(run_path(cfg, split, model), items, model=model, split=split)
+    return {"cfg": cfg, "sets": sets, "tmp": tmp_path}
+
+
+def test_classes_and_rates(workspace):
+    cfg = workspace["cfg"]
+    answers = t4.load_run(
+        cfg, run_path(cfg, "id", "timeomni-1-7b"), model="timeomni-1-7b", split="id",
+        allow_missing=False,
+    )  # fmt: skip
+    s = t4.summarise(answers)
+    assert s["n"] == 188
+    counts = [sum(PATTERN[i % 5] == c for i in range(188)) for c in t4.CLASSES[:4]]
+    assert [s[c] for c in t4.CLASSES[:4]] == counts and s["missing"] == 0
+    valid = s["correct"] + s["incorrect"]
+    assert s["acc_valid"] == pytest.approx(100 * s["correct"] / valid)
+    assert s["acc_all"] == pytest.approx(100 * s["correct"] / 188)
+    assert s["success_rate"] == pytest.approx(100 * valid / 188)
+
+
+def test_missing_answers_are_an_error_unless_allowed(workspace):
+    cfg = workspace["cfg"]
+    folder = run_path(cfg, "ood", "qwen2.5-7b-instruct")
+    items = [_scored(q, "correct") for q in _originals("ood")][3:]
+    _write_run(folder, items, model="qwen2.5-7b-instruct", split="ood")
+    kw = {"model": "qwen2.5-7b-instruct", "split": "ood"}
+    with pytest.raises(t4.AnalysisError, match="3 of 273"):
+        t4.load_run(cfg, folder, allow_missing=False, **kw)
+    s = t4.summarise(t4.load_run(cfg, folder, allow_missing=True, **kw))
+    assert (s["n"], s["missing"], s["acc_valid"]) == (273, 3, 100.0)
+    assert s["acc_all"] == pytest.approx(100 * 270 / 273)
+
+
+@pytest.mark.parametrize(
+    ("override", "match"),
+    [
+        ({"split": "ood"}, "run.json says"),
+        ({"model": "qwen2.5-7b-instruct"}, "run.json says"),
+        ({"condition": "shuffle_order"}, "run.json says"),
+    ],
+)
+def test_run_must_be_the_expected_model_and_split(workspace, override, match):
+    cfg = workspace["cfg"]
+    folder = run_path(cfg, "id", "timeomni-1-7b")
+    items = [_scored(q, "correct") for q in _originals("id")]
+    _write_run(folder, items, model="timeomni-1-7b", split="id", label=override)
+    with pytest.raises(t4.AnalysisError, match=match):
+        t4.load_run(cfg, folder, model="timeomni-1-7b", split="id", allow_missing=False)
+
+
+def test_answers_must_match_the_official_questions(workspace):
+    cfg = workspace["cfg"]
+    folder = run_path(cfg, "id", "timeomni-1-7b")
+    items = [_scored(q, "correct") for q in _originals("id")]
+    items[0] = items[0].model_copy(update={"problem": "edited"})
+    _write_run(folder, items, model="timeomni-1-7b", split="id")
+    with pytest.raises(stats.PairingError, match="problem differs"):
+        t4.load_run(cfg, folder, model="timeomni-1-7b", split="id", allow_missing=False)
+
+
+def test_official_file_must_be_the_pinned_revision(workspace, monkeypatch):
+    cfg = workspace["cfg"]
+    monkeypatch.setitem(stats.OFFICIAL_SHA256, "id", "0" * 64)
+    with pytest.raises(stats.PairingError, match="a9ee07f"):
+        t4.load_run(
+            cfg, run_path(cfg, "id", "timeomni-1-7b"), model="timeomni-1-7b", split="id",
+            allow_missing=False,
+        )  # fmt: skip
+
+
+def test_scores_summary_must_agree_with_its_items(workspace):
+    cfg = workspace["cfg"]
+    folder = run_path(cfg, "id", "timeomni-1-7b")
+    data = json.loads((folder / "scores.json").read_text())
+    data[0][t4.TASK]["valid_samples"] += 1
+    (folder / "scores.json").write_text(json.dumps(data))
+    with pytest.raises(t4.AnalysisError, match="disagrees"):
+        t4.load_run(cfg, folder, model="timeomni-1-7b", split="id", allow_missing=False)
+
+
+def test_wrong_sample_is_reproducible_and_spread_over_runs(workspace):
+    cfg = workspace["cfg"]
+    runs = {
+        (m, s): t4.load_run(cfg, run_path(cfg, s, m), model=m, split=s, allow_missing=False)
+        for m in cfg.model.names
+        for s in ("id", "ood")
+    }
+    a = t4.wrong_sample(runs, k=30, seed=42)
+    shuffled = {key: list(reversed(v)) for key, v in reversed(list(runs.items()))}
+    assert a == t4.wrong_sample(shuffled, k=30, seed=42)  # independent of order
+    assert a != t4.wrong_sample(runs, k=30, seed=43)
+    per_run = sorted(sum(w["model"] == m and w["split"] == s for w in a) for (m, s) in runs)
+    assert per_run == [7, 7, 8, 8]
+    assert all(w["predicted"] == "Z" and w["error_type"] == "" for w in a)
+
+
+def test_cli_writes_the_report_and_never_the_results_csv(workspace, capsys):
+    sets = [x for s in workspace["sets"] for x in ("--set", s)]
+    assert t4.main(["--config", E0, *sets]) == 0
+    out = workspace["cfg"].run_dir / "task4_analysis"
+    md = (out / "task4_analysis.md").read_text()
+    data = json.loads((out / "task4_analysis.json").read_text())
+    assert set(data["runs"]) == {
+        f"{m}/{s}" for m in workspace["cfg"].model.names for s in ("id", "ood")
+    }
+    assert data["runs"]["timeomni-1-7b/id"]["official_acc_valid"] == 47.9
+    assert "| timeomni-1-7b/id | 188 |" in md and "month of the load history" in md
+    assert not list(workspace["tmp"].rglob("results.csv"))
+    assert "wrote" in capsys.readouterr().out
+
+
+def test_cli_reports_a_missing_run_with_exit_1(workspace, capsys):
+    (run_path(workspace["cfg"], "ood", "timeomni-1-7b") / "scores.json").unlink()
+    sets = [x for s in workspace["sets"] for x in ("--set", s)]
+    assert t4.main(["--config", E0, *sets]) == 1
+    assert "not found" in capsys.readouterr().out
+
+
+def test_official_numbers_match_the_readme():
+    readme = Path("README.md").read_text(encoding="utf-8")
+    for model, label in (
+        ("timeomni-1-7b", "TimeOmni-1-7B"),
+        ("qwen2.5-7b-instruct", "Qwen2.5-7B-Instruct"),
+    ):
+        row = next(line for line in readme.splitlines() if line.startswith(f"| {label} |"))
+        cells = [c.strip() for c in row.strip("|").split("|")]
+        t4_id, t4_ood = cells[-2], cells[-1]
+        for split, cell in (("id", t4_id), ("ood", t4_ood)):
+            acc, succ = (float(x) for x in re.findall(r"[\d.]+", cell))
+            assert t4.OFFICIAL[(model, split)] == (acc, succ)
+
+
+def test_predicted_is_empty_without_an_answer_tag():
+    q = _question(0, "id")
+    assert t4.Answer(q, _scored(q, "invalid_unextracted"), "invalid_unextracted").predicted == ""
+    assert t4.Answer(q, None, "missing").predicted == ""
+    bare = q.model_copy(update={"problem": "no prices"})
+    assert t4.peak_rate(bare) == t4.history_month(bare) == "unknown"
+
+
+def test_official_file_with_the_wrong_task4_count_is_refused(workspace, monkeypatch):
+    cfg = workspace["cfg"]
+    monkeypatch.setitem(t4.OFFICIAL_N, "id", 187)
+    with pytest.raises(t4.AnalysisError, match="188 official Task 4 questions, expected 187"):
+        t4.load_run(
+            cfg, run_path(cfg, "id", "timeomni-1-7b"), model="timeomni-1-7b", split="id",
+            allow_missing=False,
+        )  # fmt: skip
+
+
+def test_scores_without_a_task4_summary_are_refused(workspace):
+    cfg = workspace["cfg"]
+    folder = run_path(cfg, "id", "timeomni-1-7b")
+    data = json.loads((folder / "scores.json").read_text())
+    del data[0][t4.TASK]
+    (folder / "scores.json").write_text(json.dumps(data))
+    with pytest.raises(t4.AnalysisError, match="no decision_making summary"):
+        t4.load_run(cfg, folder, model="timeomni-1-7b", split="id", allow_missing=False)
+
+
+def test_breakdowns_partition_the_answers(workspace):
+    cfg = workspace["cfg"]
+    a = t4.load_run(
+        cfg, run_path(cfg, "ood", "timeomni-1-7b"), model="timeomni-1-7b", split="ood",
+        allow_missing=False,
+    )  # fmt: skip
+    for key in ("domain", "gold", "peak_rate", "month"):
+        groups = t4.breakdown(a, key)
+        assert sum(g["n"] for g in groups.values()) == 273
+        assert sum(g["correct"] for g in groups.values()) == t4.summarise(a)["correct"]
+    assert set(t4.breakdown(a, "peak_rate")) == {"0.5", "0.54"}
+    assert set(t4.breakdown(a, "month")) == {"2023-07", "2024-05"}
