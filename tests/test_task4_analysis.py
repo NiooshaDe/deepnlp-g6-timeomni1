@@ -253,6 +253,25 @@ def test_predicted_is_empty_without_an_answer_tag():
     assert t4.peak_rate(bare) == t4.history_month(bare) == "unknown"
 
 
+def test_predicted_is_the_first_answer_tag_as_upstream_grades_it():
+    q = _question(0, "id")
+    item = _scored(q, "incorrect").model_copy(
+        update={"pred_rat": "<answer> A </answer> then <answer>B</answer>"}
+    )
+    assert t4.Answer(q, item, "incorrect").predicted == "A"
+
+
+@pytest.mark.parametrize(
+    ("pred", "cls"),
+    [("", "invalid_empty"), ("null", "invalid_empty"), ("  \n", "invalid_unextracted")],
+)
+def test_only_exactly_empty_outputs_count_as_empty(pred, cls):
+    """As upstream get_score.py and stats.is_empty_output: whitespace is scored, not empty."""
+    q = _question(0, "id")
+    item = _scored(q, "invalid_unextracted").model_copy(update={"pred_rat": pred})
+    assert t4.classify(item) == cls
+
+
 def test_official_file_with_the_wrong_task4_count_is_refused(workspace, monkeypatch):
     cfg = workspace["cfg"]
     monkeypatch.setitem(t4.OFFICIAL_N, "id", 187)

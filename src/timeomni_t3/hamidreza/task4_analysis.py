@@ -87,15 +87,16 @@ class Answer:
     def predicted(self) -> str:
         if self.item is None:
             return ""
-        found = _ANSWER.findall(self.item.pred_rat)
-        return found[-1].strip() if found else ""
+        # The first tag, as upstream ``eval/utils.py`` ``extract_answer`` (``re.search``) grades it.
+        m = _ANSWER.search(self.item.pred_rat)
+        return m.group(1).strip() if m else ""
 
 
 def classify(item: ScoredItem | None) -> str:
     if item is None:
         return "missing"
     if not item.is_valid:
-        empty = item.pred_rat.strip() in ("", "null")
+        empty = stats.is_empty_output(item.pred_rat)
         return "invalid_empty" if empty else "invalid_unextracted"
     return "correct" if item.reward == 1.0 else "incorrect"
 
@@ -233,7 +234,7 @@ def analyse(cfg: ExperimentConfig, *, out: Path, allow_missing: bool = False, k:
     runs = {
         (m, s): load_run(cfg, run_path(cfg, s, m), model=m, split=s, allow_missing=allow_missing)
         for m in cfg.model.names
-        for s in ("id", "ood")
+        for s in cfg.data.splits
     }
     result = {
         "runs": {
