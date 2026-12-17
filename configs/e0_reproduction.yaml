@@ -24,7 +24,7 @@ condition:
   level: na
 
 inference:
-  max_model_len: 4096             # upstream default; ~1,100 tokens per question on average
+  max_model_len: 16384            # upstream default is 4096, but 109 Task 1 prompts are longer (max 6,837 tokens)
   batch_size: 8                   # lower if vLLM runs out of memory
   gpu_ids: [0]
 
