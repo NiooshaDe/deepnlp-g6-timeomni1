@@ -73,23 +73,47 @@ def sample_files(workspace, question_dict, forecast_dict):
 @pytest.mark.parametrize(
     ("main", "config", "extra"),
     [
-        (cli.transform_main, "e2_no_numbers", []),
         (cli.transform_main, "e3_no_context", []),
         (cli.transform_main, "e4_shuffle_order", []),
-        (cli.transform_main, "e5_tsaqa", ["--set", "condition.name=no_numbers",
-                                          "--set", "condition.level=none"]),
         (cli.convert_main, "e5_tsaqa", []),
         (cli.convert_main, "e6_tsrbench", []),
         (cli.convert_main, "e7_chatts", []),
         (cli.convert_main, "e8_mmts_bench", []),
         (cli.infer_main, "e1_no_reasoning", []),
     ],
-    ids=["no-numbers", "no-context", "shuffle", "b-no-numbers",
+    ids=["no-context", "shuffle",
          "tsaqa", "tsrbench", "chatts", "mmts", "prefill"],
 )  # fmt: skip
 def test_stubs_exit_2(sample_files, main, config, extra):
     args = ["--config", f"configs/{config}.yaml", *sample_files["sets"], *extra]
     assert main(args) == 2
+
+
+@pytest.mark.parametrize(
+    ("config", "extra", "splits"),
+    [
+        ("e2_no_numbers", [], ("id", "ood")),
+        ("e2_no_numbers", ["--set", "condition.level=none"], ("id", "ood")),
+        (
+            "e5_tsaqa",
+            ["--set", "condition.name=no_numbers", "--set", "condition.level=none"],
+            ("test",),
+        ),
+    ],
+    ids=["no-numbers-half", "no-numbers-none", "b-no-numbers"],
+)
+def test_no_numbers_transform_writes_files(sample_files, config, extra, splits):
+    from timeomni_t3.common.config import load_config
+    from timeomni_t3.common.paths import transformed_question_path
+    from timeomni_t3.common.records import read_questions
+
+    sets = [*sample_files["sets"], *extra]
+    assert cli.transform_main(["--config", f"configs/{config}.yaml", *sets]) == 0
+    cfg = load_config(f"configs/{config}.yaml", sample_files["overrides"] + extra[1::2])
+    for split in splits:
+        out = read_questions(transformed_question_path(cfg, split))
+        assert out
+        assert all(q.task_type != "event_aware_forecasting" for q in out)
 
 
 def test_sample_cli_build_rebuild_and_validation(workspace, capsys):
@@ -122,15 +146,40 @@ def test_transform_refuses_conditions_without_a_file(workspace, capsys):
     assert "does not change the question file" in capsys.readouterr().err
 
 
-def test_stats_validates_inputs_then_hits_stub(tmp_path, prediction_dict):
+def test_stats_validates_inputs_and_writes_a_report(
+    tmp_path, question_dict, prediction_dict, monkeypatch, capsys
+):
+    from timeomni_t3.common.schema import RunSettings
+    from timeomni_t3.shared import stats
+
+    raw = tmp_path / "raw" / "timeomni" / "timeomni1_id_test.json"
+    raw.parent.mkdir(parents=True)
+    raw.write_text(json.dumps([question_dict]), encoding="utf-8")
+    monkeypatch.setitem(stats.OFFICIAL_SHA256, "id", stats.file_sha256(raw))
     summary = {"causality_discovery": {"overall_score": 1.0, "success_rate": 1.0,
                                        "valid_score": 1.0, "total_samples": 1,
                                        "valid_samples": 1}}  # fmt: skip
     files = []
-    for name in ("a", "b"):
-        path = tmp_path / f"{name}.json"
+    for name, condition, level, ext in (("a", "original", "na", "reproduction"),
+                                        ("b", "no_numbers", "half", "A")):  # fmt: skip
+        run = RunSettings(experiment="E0_test", person="parsa", extension=ext,
+                          condition=condition, level=level, seed=42, benchmark="timeomni",
+                          split="id", model="timeomni-1-7b", model_id="m",
+                          question_file="q.json", question_sha256="0" * 64,
+                          n_questions=1)  # fmt: skip
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "run.json").write_text(run.model_dump_json(), encoding="utf-8")
+        path = tmp_path / name / "scores.json"
         path.write_text(json.dumps([summary, {**prediction_dict, "reward": 1.0, "is_valid": True}]))
         files.append(str(path))
-    args = ["--config", "configs/e0_reproduction.yaml", "--baseline", files[0], "--condition"]
-    assert cli.stats_main([*args, files[1]]) == 2
+    args = ["--config", "configs/e0_reproduction.yaml", "--set", f"data.raw_dir={tmp_path / 'raw'}",
+            "--baseline", files[0], "--condition"]  # fmt: skip
+    assert cli.stats_main([*args, files[1]]) == 0
+    assert (tmp_path / "b" / "stats_vs_a_scores.md").is_file()
     assert cli.stats_main([*args, str(tmp_path / "missing.json")]) == 1
+    # A refused pairing is an expected error: exit 1 with a message, no traceback.
+    run_b = tmp_path / "b" / "run.json"
+    run_b.write_text(run_b.read_text().replace('"split":"id"', '"split":"ood"'), encoding="utf-8")
+    capsys.readouterr()
+    assert cli.stats_main([*args, files[1]]) == 1
+    assert "baseline is timeomni/id, condition is timeomni/ood" in capsys.readouterr().err
