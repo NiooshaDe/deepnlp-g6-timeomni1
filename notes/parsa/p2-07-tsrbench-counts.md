@@ -12,7 +12,7 @@ All numbers below come from the converter run on the real files (Qwen2.5 tokeniz
    - Why not `.2f`: it loses detail on small-valued series (346 causal, 221 etiological, 21 numerical series).
    - Why not 4 significant digits (7 Dec plan): it loses detail on large values (2,723 forecasting series, e.g. `18361.16` → `18360`) and on star magnitudes.
    - The rule does **not** change which questions fit (726 too long under all three rules): it is about faithfulness and the format cue below.
-2. **Length: drop per question.** `too_long` = prompt longer than `max_model_len` − 2,048 (answer room = RL response cap, paper Appendix H; same rule as P2-01). `max_model_len` is a config value: **16,384 is our proposal, not confirmed by the team yet.** With another value, re-run `t3-convert`; the counts change.
+2. **Length: drop per question.** `too_long` = prompt longer than `max_model_len` − 2,048 (answer room = RL response cap, paper Appendix H; same rule as P2-01). `max_model_len` is a config value: **16,384, the team value in every config since #59.** With another value, re-run `t3-convert`; the counts change.
 3. **Few-shot: 3 solved examples (answer only) for every kept task except deductive and forecasting.** TSRBench has no reasoning traces, so examples end with `Correct answer: X`. The pool (10 per task) is split off before sampling; questions that share a series stay on one side. Each task uses the same 3 short examples for all its questions, with different gold letters where possible. A question whose few-shot prompt is too long is dropped from the sample as `too_long_fewshot`.
    - Deductive (median 6,348 tokens) and forecasting (median 6,452) have 4 option series each; a 3-shot prompt is ≈ 4× longer and never fits. So they get zero-shot and no-numbers only. (On 10 Dec I first estimated "forecasting 84 % fits"; that draft showed only 1 of its 4 series.)
    - **Comparisons:** zero-shot / few-shot / no-numbers are compared only on questions present in all three conditions (paired). Zero-shot vs no-numbers uses all 350.
@@ -65,11 +65,12 @@ Drops by reason: `timeseriesexam_overlap` 700 · `too_long` 728 · `too_long_few
 1. **Options that contain series are written in the same number format as the question's series** (TSAQA has series in the choices too). Otherwise a format difference can point to the gold option, especially under remove-the-numbers.
 2. One length rule: drop if prompt > `max_model_len` − 2,048, with a count per task (`too_long`, and `too_long_fewshot` for the few-shot file).
 3. A number list in the **context text** must not look like a series to the shared parser (check: parser series count = rendered series count).
+4. **Few-shot examples go in `problem`, never in `system`** (agreed, Nioosha's review of #53, 14 Dec): `system` stays TimeOmni's prompt, and `t3-stats` refuses a pair whose `system` differs. TSRBench does this (`few_shot_problem` changes only `problem`); the TSAQA and ChatTime converters should do the same.
 
 ## Open
 
-- Team value of `max_model_len` (16,384 proposed; Hamidreza: validate on an L4 first). Ask Ali on 16 Dec (question 6).
-- 20-question test run on Colab: `t3-infer --config configs/e6_tsrbench.yaml --set inference.limit=20`.
+- The decisions above (number format, drops, causal on its own line, few-shot only where it fits): ask Ali (question 6). `max_model_len` = 16,384 is decided (#59); the L4 check is the 20-question test.
+- 20-question test run on Colab: `t3-infer --config configs/e6_tsrbench.yaml --set inference.limit=20`, after #62 (it takes questions from every task; before #62 all 20 would be causal).
 
 ## Reproduce
 
