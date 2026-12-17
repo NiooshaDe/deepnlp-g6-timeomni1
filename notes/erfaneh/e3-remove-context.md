@@ -6,7 +6,7 @@ Design, approved per-task rules, scientific hypotheses, and methodological clari
 - **Config:** [`configs/e3_no_context.yaml`](../../configs/e3_no_context.yaml) (`condition.name: no_context`, levels `half` and `all`, `seed: 42`, shared 600-question stratified sample `75 × 4 tasks × 2 splits`)
 - **Unit tests:** [`tests/test_remove_context.py`](../../tests/test_remove_context.py) and [`tests/test_cli.py`](../../tests/test_cli.py)
 
-Per the repository data policy, no verbatim test prompts, numerical sequences, or gold answers are committed here; all summary counts reflect verified local checks on `data/questions/timeomni_{id,ood}_stratified75_seed42.json` and `data/raw/timeomni/`. No GPU inference has been run yet (all performance expectations below are untested hypotheses).
+Per the repository data policy, no verbatim test prompts, numerical sequences, or gold answers are committed here; all summary counts reflect verified local checks on `data/questions/timeomni_{id,ood}_stratified75_seed42.json` and `data/raw/timeomni/`. A 20-question Colab L4 smoke test (`no_context`, `half`, ID split) has verified end-to-end inference and scoring; full E3 experiments (`P3-04`) have not been run yet, so all scientific hypotheses below remain untested.
 
 ---
 
@@ -152,22 +152,55 @@ Manually compared Original, Half, and All prompts on 20 real questions from the 
 
 ---
 
-## Usage & Pending Colab L4 20-Question Test Run
+## Colab L4 20-Question Smoke Test (Pipeline Verification Only)
+
+A 20-question end-to-end smoke test (`inference.limit=20`, 5 questions per task) was executed on Google Colab L4 to verify prompt compatibility, vLLM inference, and upstream `get_score.py` scoring for both models.
+
+**Run configuration:**
+- Commit: `c362620` (`erfaneh/remove-context`, including PR `#59`'s `max_model_len: 16384`)
+- Condition / Split / Seed: `no_context`, `half`, `ID`, `seed = 42`, `inference.limit = 20` per model
+- Inference settings: `max_model_len = 16384`, `batch_size = 8`
+- Environment: NVIDIA L4, Python `3.13.18`, PyTorch `2.14.0+cu130`, Transformers `5.24.1`, vLLM `0.35.0`
+
+**Smoke-test results (`ID`, `half`, `n = 20` total / `5` per task):**
+
+| Metric | `TimeOmni-1-7B` | `Qwen2.5-7B-Instruct` |
+|---|---:|---:|
+| Task 1 accuracy | 100% | 20% |
+| Task 2 accuracy | 80% | 20% |
+| Task 3 valid MAE | 12.9521 | 31.0 |
+| Task 3 success rate | 80% | 40% |
+| Task 4 accuracy | 80% | 20% |
+| Overall success rate | 95% (19/20) | 85% (17/20) |
+| Batch inference time | 4m 28s | 2m 07s |
+
+**Verification & artifact checks:**
+- Both models completed inference and upstream scoring without fatal errors.
+- Both `run.json` and `scores.json` were verified on Google Drive under `timeomni_t3/outputs/E3_no_context/` (`*_first20` run directories).
+- No rows were added to `results/results.csv` (as enforced for `inference.limit > 0` test runs).
+
+**Scope & methodological limitations (distinction from full `P3-04` E3 experiment):**
+- **Pipeline check only:** This smoke test confirms only that transformed E3 prompts run cleanly through `t3-infer` and yield extractable, scorable answers through `t3-score` within L4 memory and timing budgets. It is **not** a full E3 experimental evaluation.
+- **Hypotheses remain untested:** None of the four context-removal hypotheses above are confirmed or refuted by these numbers — sample size is `n = 5` per task, only the `ID` split and `half` level were run, there is no paired comparison against full `E0` (`original`) outputs, and no confidence intervals or significance tests were computed.
+- **Full `P3-04` scope still ahead:** Full E3 evaluation requires running both models across all 600 stratified sample questions (`300` ID + `300` OOD) at both `half` and `all` levels, scoring into `results/results.csv`, and running paired statistical analysis (`t3-stats`) against full `E0` reproduction outputs (`P1-02`).
+
+---
+
+## Usage (Transform & Full `P3-04` Runs)
 
 ```bash
 # Generate transformed stratified sample files (gitignored under data/questions/)
 t3-transform --config configs/e3_no_context.yaml
 t3-transform --config configs/e3_no_context.yaml --set condition.level=all
 
-# Pending GPU step (Colab L4, matching main's max_model_len=16384 from PR #59):
-# 20-question test run (first 5 questions per task, writes to *_first20, no CSV rows added)
+# 20-question Colab L4 smoke test (completed for half / ID; writes to *_first20, no CSV rows)
 t3-infer --config configs/e3_no_context.yaml --set inference.limit=20 \
-  --set inference.max_model_len=16384 --set "data.splits=[id]" \
+  --set "data.splits=[id]" \
   --set output.dir=/content/drive/MyDrive/timeomni_t3/outputs \
   --set model.cache_dir=/content/hf
 t3-score --config configs/e3_no_context.yaml --set inference.limit=20 \
-  --set inference.max_model_len=16384 --set "data.splits=[id]" \
+  --set "data.splits=[id]" \
   --set output.dir=/content/drive/MyDrive/timeomni_t3/outputs
 ```
 
-> Note: PR `#59` (`nioosha/max-model-len-16384`, merged on `main` at `24a3d4d`) raised `inference.max_model_len` to `16384` across all experiment configs to accommodate long Task 1 prompts (up to 6,837 tokens). Once `origin/main` is merged into `erfaneh/remove-context`, `configs/e3_no_context.yaml` will carry `16384` directly; passing `--set inference.max_model_len=16384` explicitly ensures parity with `E0` before merging.
+> `configs/e3_no_context.yaml` sets `inference.max_model_len: 16384` directly (merged from PR `#59` in `c362620`), matching the team's `E0` configuration.
