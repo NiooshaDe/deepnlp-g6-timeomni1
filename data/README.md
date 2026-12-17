@@ -15,11 +15,11 @@ A sample is committed as an **id list**. Question files are rebuilt from it, so 
 
 | Dataset | Content | Size | Fields | Where to get it (owner) |
 |---|---|---|---|---|
-| TimeOmni-1 testbed | 4 tasks, ID + OOD test sets | 4,054 questions (1,606 ID / 2,448 OOD), 8.6 MB | `question_id, problem, response, task_type, domain, system` | HF `anton-hugging/timeomni-1-testbed` (MIT): `bash data/download_timeomni.sh` (Nioosha) |
-| TSAQA | time-series QA | TODO(Nioosha) | TODO | HF `TSAQA/TSAQA-Benchmark` (Nioosha, P1-06) |
+| TimeOmni-1 testbed | 4 tasks, ID + OOD test sets | 4,054 questions (1,606 ID / 2,448 OOD), 8.6 MB | `question_id, problem, response, task_type, domain, system` | HF `anton-hugging/timeomni-1-testbed` (MIT), revision `a9ee07f541e863c1787dad65eedf420b05eaa879`; SHA-256 `d57492e653b3f5b37899c5bf4338d1bb545e7801ef79db9bd58921dd802378bd` (ID), `425c6b5ec0b512bc78a22124a0d00f2e114109d37523e5f376b9c84343850fc2` (OOD): `bash data/download_timeomni.sh` (checks both; a file that differs is renamed to `*.mismatch`, so a re-run downloads it again) (Nioosha) |
+| TSAQA | time-series QA: 6 tasks, `question_type` `multiple_choices` / `true_or_false` / `ordering`, 13 domains | 42,000 test questions (210,000 with train and val), `test.parquet` 80 MB; 35,965 usable | `task, question_type, input_ts, meta_info, question, answer, domain, dataset, raw_ts` (no id: ids are row numbers) | HF `TSAQA/TSAQA-Benchmark` (MIT), revision `883dcb0f96e0d1c8fd3806f35548ff1f2058a9cd`, `test.parquet` SHA-256 `08946f6c3e5ee636eda60f5bc920fbda45c7d50ac083286431aba896f4531594`: `bash data/download_tsaqa.sh` → `data/raw/tsaqa/`; see `notes/nioosha/tsaqa-feasibility.md` (Nioosha, P1-06) |
 | TSRBench | time-series reasoning, 15 tasks in 4 groups; multiple choice, 2–6 options (arXiv 2601.18744) | 4,125 questions, 12 JSONL files, 127 MB | most files: `question, timeseries, name_of_series, choices, answer, domain`; perception and abductive differ (see `notes/parsa/p2-07-tsrbench-counts.md`) | HF `umd-zhou-lab/TSRBench` @ `de20bef`, **license not stated → evaluation only, never commit**: `uvx --from huggingface_hub hf download umd-zhou-lab/TSRBench --repo-type dataset --revision de20bef327be628cb79fc8f93965ba904470f3fc --local-dir data/raw/tsrbench` (Parsa) |
-| ChatTS evaluation sets | time-series QA (VLDB 2025) | TODO(Erfaneh) | TODO | arXiv 2412.03104, GitHub release (Erfaneh, P3-05) |
-| MMTS-Bench | multi-modal time-series QA (KDD 2026) | TODO(Hamidreza) | TODO | arXiv 2602.08588, anonymous repo (Hamidreza, P4-04) |
+| ChatTS evaluation sets | time-series QA (VLDB 2025) | 559 records (1,396 sub-questions), 2 JSON files, 45.9 MB | `ability_types, answer, attributes, cols, question, timeseries` | arXiv 2412.03104; Zenodo `14349206` (CC BY 4.0) → `data/raw/chatts/`. **No-go**: see `notes/erfaneh/chatts-feasibility.md` and `notes/erfaneh/e7-benchmark-selection.md` (Erfaneh, P3-05) |
+| MMTS-Bench | multi-modal time-series QA (KDD 2026) | 2,424 questions (2,032 lettered, 392 numerical), 5 CSV files | `num, qa_type, task_type, question, option, answer, domain, freq, value` and metadata | arXiv 2602.08588; official repo HTTP 401, no data license. Unofficial copy: HF Space `MMTS-Bench/MMTS-Bench-Explorer` at `ab6d1eb`. **No-go**: see `notes/hamidreza/mmts-bench-feasibility.md` (Hamidreza, P4-04) |
 
 Questions per task in the official test set:
 
@@ -49,7 +49,8 @@ The TimeOmni-1 testbed is MIT. Each new benchmark has its own terms: check them 
 ```bash
 git submodule update --init third_party/TimeOmni-1   # upstream code, pinned
 uv pip install -e ".[infer]"                         # huggingface_hub (+ vLLM on a GPU machine)
-bash data/download_timeomni.sh                       # → data/raw/timeomni/
+bash data/download_timeomni.sh                       # → data/raw/timeomni/, SHA-256 checked
+bash data/download_tsaqa.sh                          # TSAQA test.parquet, pinned + checksum → data/raw/tsaqa/
 t3-sample  --config configs/e1_no_reasoning.yaml --rebuild   # shared sample from committed ids
 t3-convert --config configs/e5_tsaqa.yaml                    # Extension B benchmark → questions
 ```

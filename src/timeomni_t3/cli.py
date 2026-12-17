@@ -30,6 +30,7 @@ from timeomni_t3.common.results import ResultsError
 from timeomni_t3.common.seed import set_seed
 from timeomni_t3.common.transforms import TransformError
 from timeomni_t3.common.upstream import UpstreamError
+from timeomni_t3.shared.stats import PairingError
 
 log = logging.getLogger("timeomni_t3")
 
@@ -39,6 +40,7 @@ _EXPECTED_ERRORS = (
     ResultsError,
     TransformError,
     UpstreamError,
+    PairingError,
     FileNotFoundError,
 )
 

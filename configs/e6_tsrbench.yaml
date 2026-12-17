@@ -27,6 +27,6 @@ condition:
   few_shot_with_reasoning: false  # TSRBench has no reasoning traces: answer-only examples
 
 inference:
-  max_model_len: 16384            # PROPOSAL (team value not confirmed); also sets the too_long
-                                  # drops in t3-convert (prompt > max_model_len - 2048)
+  max_model_len: 16384            # team value (#59); also sets the too_long drops in
+                                  # t3-convert (prompt > max_model_len - 2048)
   batch_size: 8
