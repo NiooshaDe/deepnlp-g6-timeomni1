@@ -23,7 +23,9 @@ def _question(i: int, split: str, task: str = t4.TASK) -> Question:
         question_id=f"{i}_{task}_test",
         problem=(
             f"SYNTHETIC {split} {i}. Load from {month}-14 00:00. "
-            f"Peak rate {peak} $/kWh (hours 15-19). Options: A: x"
+            f"Peak rate {peak} $/kWh (hours 15-19). Options:\n"
+            "A: Charge:{1}; Discharge:{2}\nB: Charge:{2}; Discharge:{3}\n"
+            "C: Charge:{3}; Discharge:{4}\nD: Charge:{4}; Discharge:{5}"
         ),
         response=gold,
         task_type=task,
@@ -304,3 +306,45 @@ def test_breakdowns_partition_the_answers(workspace):
         assert sum(g["correct"] for g in groups.values()) == t4.summarise(a)["correct"]
     assert set(t4.breakdown(a, "peak_rate")) == {"0.5", "0.54"}
     assert set(t4.breakdown(a, "month")) == {"2023-07", "2024-05"}
+
+
+def _answer(pred: str, cls: str = "incorrect") -> t4.Answer:
+    q = _question(1, "id")
+    item = _scored(q, cls).model_copy(update={"pred_rat": pred})
+    return t4.Answer(q, item, t4.classify(item))
+
+
+def test_wrong_answer_cells_cannot_break_the_markdown_table():
+    w = {"model": "m", "split": "id", "question_id": "q", "gold": "B"}
+    w["predicted"] = "A | B\nline two `x`"
+    result = {"runs": {}, "wrong_sample": [w], "seed": 42}
+    row = t4.render(result).splitlines()[-1]
+    assert row == "| m/id | `q` | B | `A \\| B line two 'x'` | |"
+    assert len(re.findall(r"(?<!\\)\|", row)) == 6  # five columns
+
+
+def test_baselines_on_the_synthetic_questions():
+    answers = [t4.Answer(q, None, "missing") for q in _originals("id") if q.task_type == t4.TASK]
+    b = t4.baselines(answers)
+    assert b["chance"] == pytest.approx(25.0)
+    # 188 synthetic questions cycle A-D: 47 each, a four-way tie.
+    assert b["majority"] == pytest.approx(100 * 47 / 188)
+    assert b["majority_letters"] == ["A", "B", "C", "D"]
+
+
+def test_question_without_options_is_refused():
+    q = _question(1, "id").model_copy(update={"problem": "SYNTHETIC no options"})
+    with pytest.raises(t4.AnalysisError, match="no answer options"):
+        t4.baselines([t4.Answer(q, None, "missing")])
+
+
+def test_predicted_letters_count_valid_answers_and_flag_non_letters():
+    answers = [
+        _answer("<answer> b </answer>", "correct"),
+        _answer("<answer>Option B</answer>"),
+        _answer("<answer>C</answer>"),
+        _answer("", "invalid_empty"),
+        t4.Answer(_question(2, "id"), None, "missing"),
+    ]
+    assert [a.letter for a in answers] == ["B", "other", "C", None, None]
+    assert t4.predicted_letters(answers) == {"B": 1, "C": 1, "other": 1}

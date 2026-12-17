@@ -7,6 +7,11 @@ run answered the official questions, and writes one Markdown report plus a JSON 
 * the breakdown by domain, gold letter, peak price and the month of the load history. All
   official Task 4 questions share one domain (``energy_battery_arbitrage``), so the domain table
   has one row per run; price and month are the properties that vary.
+* two reference points per run: chance (one over the number of options, averaged over the
+  questions) and always answering the most common gold letter;
+* the predicted letter among valid answers, to show whether a model favours one option. A valid
+  answer that is not a single letter (e.g. ``Option B``) is graded wrong by ``get_score.py`` and
+  counted separately;
 * a reproducible sample of about 30 wrong answers for the error-type analysis.
 
 Every answer falls in exactly one class:
@@ -69,6 +74,8 @@ CLASSES = ("correct", "incorrect", "invalid_empty", "invalid_unextracted", "miss
 _ANSWER = re.compile(r"<answer>(.*?)</answer>", re.S)
 _PEAK = re.compile(r"Peak rate ([\d.]+) \$/kWh")
 _MONTH = re.compile(r"from (\d{4}-\d{2})-\d{2}")
+_OPTION = re.compile(r"(?m)^([A-Z]): ")
+_LETTER = re.compile(r"[A-Z]")
 
 
 class AnalysisError(ValueError):
@@ -91,6 +98,15 @@ class Answer:
         m = _ANSWER.search(self.item.pred_rat)
         return m.group(1).strip() if m else ""
 
+    @property
+    def letter(self) -> str | None:
+        """The predicted letter of a valid answer, ``other`` if it isn't one letter."""
+        if self.cls not in ("correct", "incorrect"):
+            return None
+        # get_score.py compares ``strip().upper()`` with the gold letter.
+        p = self.predicted.upper()
+        return p if _LETTER.fullmatch(p) else "other"
+
 
 def classify(item: ScoredItem | None) -> str:
     if item is None:
@@ -109,6 +125,31 @@ def peak_rate(q: Question) -> str:
 def history_month(q: Question) -> str:
     m = _MONTH.search(q.problem)
     return m.group(1) if m else "unknown"
+
+
+def options(q: Question) -> list[str]:
+    letters = _OPTION.findall(q.problem)
+    if not letters:
+        raise AnalysisError(f"{q.question_id}: no answer options found in the problem")
+    return letters
+
+
+def baselines(answers: Sequence[Answer]) -> dict[str, Any]:
+    """Chance and the most-common-gold-letter accuracy, over all official questions (percent)."""
+    n = len(answers)
+    gold = Counter(a.question.response for a in answers)
+    top = max(gold.values(), default=0)
+    return {
+        "chance": 100 * sum(1 / len(options(a.question)) for a in answers) / n if n else None,
+        "majority": 100 * top / n if n else None,
+        "majority_letters": sorted(g for g, c in gold.items() if c == top),
+    }
+
+
+def predicted_letters(answers: Sequence[Answer]) -> dict[str, int]:
+    """How often each letter (or ``other``) was predicted among valid answers."""
+    c = Counter(a.letter for a in answers if a.letter is not None)
+    return dict(sorted(c.items(), key=lambda kv: (kv[0] == "other", kv[0])))
 
 
 def load_run(
@@ -243,6 +284,8 @@ def analyse(cfg: ExperimentConfig, *, out: Path, allow_missing: bool = False, k:
                 "official_acc_valid": OFFICIAL[(m, s)][0],
                 "official_success_rate": OFFICIAL[(m, s)][1],
                 "official_n": OFFICIAL_N[s],
+                "baselines": baselines(a),
+                "predicted_letters": predicted_letters(a),
                 "by_domain": breakdown(a, "domain"),
                 "by_gold": breakdown(a, "gold"),
                 "by_peak_rate": breakdown(a, "peak_rate"),
@@ -262,6 +305,12 @@ def analyse(cfg: ExperimentConfig, *, out: Path, allow_missing: bool = False, k:
 
 def _pct(v: float | None) -> str:
     return "n/a" if v is None else f"{v:.1f}"
+
+
+def _cell(text: str) -> str:
+    """Model text made safe for one Markdown table cell (inside a code span)."""
+    text = re.sub(r"\s*[\r\n]+\s*", " ", text)
+    return text.replace("`", "'").replace("|", "\\|")
 
 
 def render(result: dict[str, Any]) -> str:
@@ -286,6 +335,34 @@ def render(result: dict[str, Any]) -> str:
             f"| {r['invalid_unextracted']} | {r['missing']} | {_pct(r['acc_valid'])} "
             f"| {r['official_acc_valid']:.1f} | {_pct(delta)} | {_pct(r['acc_all'])} "
             f"| {_pct(r['success_rate'])} | {r['official_success_rate']:.1f} |"
+        )
+    lines += [
+        "",
+        "## Reference points (all official questions)",
+        "",
+        "| run | chance % | most common gold letter | its share % |",
+        "|---|---|---|---|",
+    ]
+    for name, r in result["runs"].items():
+        b = r["baselines"]
+        lines.append(
+            f"| {name} | {_pct(b['chance'])} | {', '.join(b['majority_letters'])} "
+            f"| {_pct(b['majority'])} |"
+        )
+    letters = sorted(
+        {k for r in result["runs"].values() for k in r["predicted_letters"]} - {"other"}
+    )
+    lines += [
+        "",
+        "## Predicted letter (valid answers; `other` = not a single letter, graded wrong)",
+        "",
+        "| run | " + " | ".join([*letters, "other"]) + " |",
+        "|---|" + "---|" * (len(letters) + 1),
+    ]
+    for name, r in result["runs"].items():
+        pl = r["predicted_letters"]
+        lines.append(
+            f"| {name} | " + " | ".join(str(pl.get(k, 0)) for k in [*letters, "other"]) + " |"
         )
     for key, title in (
         ("by_domain", "domain"),
@@ -316,7 +393,7 @@ def render(result: dict[str, Any]) -> str:
     for w in result["wrong_sample"]:
         lines.append(
             f"| {w['model']}/{w['split']} | `{w['question_id']}` | {w['gold']} "
-            f"| `{w['predicted'][:60]}` | |"
+            f"| `{_cell(w['predicted'][:60])}` | |"
         )
     return "\n".join(lines) + "\n"
 
