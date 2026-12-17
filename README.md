@@ -126,7 +126,7 @@ t3-transform --config configs/e4_shuffle_order.yaml --set condition.seed=43   # 
 t3-infer  --config configs/e2_no_numbers.yaml --set condition.level=none && t3-score --config …
 
 t3-convert --config configs/e5_tsaqa.yaml                              # TSAQA → questions + few-shot file
-t3-infer   --config configs/e5_tsaqa.yaml --set condition.name=few_shot --set inference.max_model_len=16384
+t3-infer   --config configs/e5_tsaqa.yaml --set condition.name=few_shot             # few-shot (3 examples)
 t3-stats   --config configs/e2_no_numbers.yaml --baseline outputs/E0_reproduction/<run>/scores.json \
            --condition outputs/E2_no_numbers/<run>/scores.json         # paired bootstrap + McNemar
 ```
@@ -156,7 +156,7 @@ Rough estimates; re-check after the 20-question timing run (`--set inference.lim
 1. Disconnect as soon as a run finishes.
 2. Write outputs straight to Drive: upstream appends answers line by line and resumes after a disconnect, so `--set output.dir=/content/drive/MyDrive/timeomni_t3/outputs` loses no work. `t3-infer` refuses to resume a run directory with different settings.
 3. Extension runs use the shared 600-question sample, not upstream's `SAMPLE_N` (a plain random sample gives small tasks too few questions). Full test set only for the reproduction.
-4. Few-shot runs: raise `inference.max_model_len` (3 examples add several thousand tokens; the model supports 32,768).
+4. Every config sets `inference.max_model_len: 16384` (prompt and answer share it). Few-shot runs may need more (3 examples add several thousand tokens; the model supports 32,768): check the prompt lengths first.
 5. Backups: Kaggle free GPUs (4B model or small tests).
 
 **Switching hardware** – only these keys matter: `inference.batch_size`, `inference.gpu_memory_utilization`, `inference.max_model_len`, `inference.gpu_ids` (one process per GPU), `inference.dtype`, `model.cache_dir`, `output.dir`.
@@ -170,7 +170,7 @@ Official numbers (accuracy or MAE / success rate %, valid answers only):
 | TimeOmni-1-7B | 90.7 / 97.5 | 87.7 / 98.3 | 69.3 / 99.8 | 64.0 / 99.8 | 14.30 / 93.8 | 145.53 / 82.3 | 47.9 / 100 | 58.9 / 100 |
 | Qwen2.5-7B-Instruct | 48.5 / 100 | 42.8 / 100 | 21.6 / 99.8 | 26.3 / 100 | 23.28 / 53.1 | 146.12 / 55.5 | 25.5 / 100 | 24.9 / 100 |
 
-T1 Scenario Understanding · T2 Causality Discovery · T3 Event-aware Forecasting · T4 Decision Making. Expected sources of gaps: sampling at temperature 0.1 (upstream passes no seed to vLLM), vLLM / GPU versions, and the 4,096-token limit cutting off the longest questions.
+T1 Scenario Understanding · T2 Causality Discovery · T3 Event-aware Forecasting · T4 Decision Making. Expected sources of gaps: sampling at temperature 0.1 (upstream passes no seed to vLLM), vLLM / GPU versions, and the context limit. Upstream's default `max_model_len` is 4,096 tokens for prompt and answer together, but 109 Task 1 prompts are longer (24 ID, 85 OOD; max 6,837), so every run here uses 16,384: our one deviation from upstream's default settings (counts in `notes/parsa/p2-01-testset-analysis.md`).
 
 ## Upstream code
 
