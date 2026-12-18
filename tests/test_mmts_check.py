@@ -118,6 +118,19 @@ def test_main_prints_json_and_checks_arguments(tmp_path, capsys):
     report = json.loads(capsys.readouterr().out)
     assert set(report) == {"mmts_bench", "time_mqa"}
     assert mc.main([]) == 2
+    assert "usage" in capsys.readouterr().err
+    assert mc.main([str(tmp_path / "nowhere"), str(csv_path)]) == 2
+    assert "not found" in capsys.readouterr().err
+
+
+def test_main_names_each_missing_input_without_a_traceback(tmp_path, capsys):
+    folder, csv_path = _mmts_folder(tmp_path), _time_mqa(tmp_path)
+    (folder / f"{mc.MMTS[0]}.csv").unlink()
+    assert mc.main([str(folder), str(tmp_path / "no.csv"), str(tmp_path / "no_tok.json")]) == 2
+    err = capsys.readouterr().err
+    assert f"{mc.MMTS[0]}.csv" in err and "no.csv" in err and "no_tok.json" in err
+    assert "Traceback" not in err
+    assert mc.main([str(folder), str(csv_path)]) == 2  # the folder is still incomplete
 
 
 def test_token_counts(tmp_path):

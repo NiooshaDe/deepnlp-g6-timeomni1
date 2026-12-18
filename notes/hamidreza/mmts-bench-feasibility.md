@@ -152,7 +152,7 @@ Open points:
 
 - **License:** the repository has no license. UCI HAR is CC BY 4.0, and the terms of the other source datasets were not checked. The same rule as for MMTS-Bench and TSRBench applies.
 - **Class names:** the test files hold label numbers only. For HAR, CTU and TEE the repository does not map them to class names, which are needed as options. The mapping must be confirmed from the original datasets, not guessed. The file metadata can't be used either: the header of `HAR_TEST.ts` says `@problemName ECG`.
-- **Context length:** the raw series alone take about 4.8k (HAR), 7.8k (CTU) and 3.5k (TEE) tokens. Zero-shot needs a `max_model_len` of 8,192–16,384, and 3-shot needs close to 32,768.
+- **Context length:** the raw series alone take 4,782 (HAR), 7,769 (CTU) and 3,475 (TEE) tokens on average, and at most 5,012, 8,995 and 3,591. Zero-shot fits the team's `max_model_len` of 16,384. Only few-shot needs more. Estimate, assuming the examples are as long as the test items (the training files were not downloaded or measured): three examples plus the question are about 19k (HAR) and 31k (CTU; 31,076 = 4 × the mean test-item length) tokens of series before the template and the answer, so 3-shot needs close to 32,768. As an illustration only, not a measured few-shot maximum: four CTU series at the longest test-item length (8,995) would total 35,980 tokens before the template and the answer, more than 32,768. TEE (about 14k) would fit 16,384 only with little room.
 - **Number format:** 194 HAR rows and 2 TEE rows use scientific notation, so the series must be written as plain decimals before parsing.
 - **Scope:** TimerBed tests classification of raw signals rather than multi-step reasoning, and HAR dominates the item count, so the sample needs a cap per task.
 
@@ -204,3 +204,34 @@ done
 ```
 
 The two `tokenizer.json` files have SHA-256 prefixes `c0382117ea32` (Qwen2.5-7B-Instruct) and `9c5ae00e602b` (TimeOmni-1-7B). Both give `"mmts_lettered": 2032`, `"mmts_at_least_4096": 917`, `"mmts_at_least_16384": 154`, `"mmts_max": 23475` and `"time_mqa_question_max": 617`.
+
+### TimerBed
+
+The TimerBed numbers come from the three test files at commit `e688d8402cd867b6d4e4f40521d817bc64739af7`. Only these three test files were downloaded and checked. The training files (`HAR_TRAIN.ts`, `CTU_TRAIN.ts`, `TEE_TRAIN.ts`) were not, so they have no SHA-256 or token counts here, and the few-shot sizes above are estimates. Download them into `data/raw/timerbed/` (not tracked; the repository has no license, so the files are not committed):
+
+```bash
+base=https://raw.githubusercontent.com/AdityaLab/TimerBed/e688d8402cd867b6d4e4f40521d817bc64739af7/Datasets
+mkdir -p data/raw/timerbed
+for t in HAR CTU TEE; do
+  curl -fLsS -o "data/raw/timerbed/${t}_TEST.ts" "$base/$t/${t}_TEST.ts"
+done
+shasum -a 256 data/raw/timerbed/*.ts
+```
+
+| File | Path at `e688d84` | SHA-256 |
+|---|---|---|
+| `HAR_TEST.ts` | `Datasets/HAR/HAR_TEST.ts` | `47ce11e9f4e716ad2b53b3efe111d1fb1a8cf8d3ecdcc7f40164d49e11c51180` |
+| `CTU_TEST.ts` | `Datasets/CTU/CTU_TEST.ts` | `b887b0f16ea7e47aad4555e6489b23be44c7522c5acab49aab13e2a6a0c9f690` |
+| `TEE_TEST.ts` | `Datasets/TEE/TEE_TEST.ts` | `b6c4a0972793ea040bb829d66e173d40486e3cca94ba7bcccf9cae297d2974eb` |
+
+The local files also have the same git blob hashes as the files in the commit's tree (`git hash-object`). The check prints the items per class, the `@problemName` header, the rows in scientific notation and, with a tokenizer, the series token counts (code: `src/timeomni_t3/hamidreza/timerbed_check.py`):
+
+```bash
+python -m timeomni_t3.hamidreza.timerbed_check data/raw/timerbed
+for t in qwen2.5-7b-instruct timeomni-1-7b; do
+  uv run --with tokenizers==0.21.1 python -m timeomni_t3.hamidreza.timerbed_check \
+    data/raw/timerbed ".hf/tokenizers/$t/tokenizer.json"
+done
+```
+
+Both tokenizers give the same counts. A token count covers the series of one item (its data line without the label): no question, options, chat template or answer.

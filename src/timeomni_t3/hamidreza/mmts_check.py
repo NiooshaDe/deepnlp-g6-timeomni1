@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import re
 import sys
 from collections import Counter, defaultdict
@@ -244,7 +245,12 @@ def tokens(tokenizer: str, mmts_folder: str, time_mqa_csv: str) -> dict[str, int
 def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if len(args) not in (2, 3):
-        print("usage: mmts_check MMTS_FOLDER TIME_MQA_CSV [TOKENIZER_JSON]")
+        print("usage: mmts_check MMTS_FOLDER TIME_MQA_CSV [TOKENIZER_JSON]", file=sys.stderr)
+        return 2
+    paths = [f"{args[0]}/{name}.csv" for name in MMTS] + args[1:]
+    missing = [p for p in paths if not os.path.isfile(p)]
+    if missing:
+        print(f"error: not found: {', '.join(missing)}", file=sys.stderr)
         return 2
     report: dict[str, Any] = {"mmts_bench": mmts(args[0]), "time_mqa": time_mqa(args[1])}
     if len(args) == 3:
