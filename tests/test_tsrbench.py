@@ -77,11 +77,12 @@ def _base_item(task, i):
             "choices": {k: _ts(4, 0.5 + j) for j, k in enumerate("ABCD")},
         }
     if task == "causal_reasoning":
-        m = [[float(r == c + 1) for c in range(3)] for r in range(3)]
+        shifts = (1, -1, 0, 2)
+        matrices = [[[float(r == c + d) for c in range(3)] for r in range(3)] for d in shifts]
         return base | {
             "name_of_series": ["River 1", "River 2", "River 3"],
             "timeseries": [_ts(6, r) for r in range(3)],
-            "choices": [m, m, m, m],
+            "choices": matrices,  # 4 different adjacency matrices
         }
     if task == "quantitative_decision":
         return base | {
@@ -205,6 +206,25 @@ def test_parser_check_refuses_an_extra_number_list():
         T.check_rendered(wrong_gold)
 
 
+def test_identical_options_after_formatting():
+    # the review case: distractors that differ from the gold only in float noise
+    noisy = {
+        "A": json.dumps([18503.54, 18519.3]),
+        "B": json.dumps([18503.54, 18519.300000000003]),
+        "C": json.dumps([18503.540000000003, 18519.30000000001]),
+        "D": json.dumps([18498.54, 18506.86]),
+    }
+    r = T.render("time_series_forecasting", 0, item("time_series_forecasting") | {"choices": noisy})
+    T.check_rendered(r)  # the parser check alone does not catch it
+    assert T.identical_options(r) == [["A", "B", "C"]]
+    # identical already in the source data, like the 3 real causal items
+    m = item("causal_reasoning")["choices"][0]
+    r = T.render("causal_reasoning", 0, item("causal_reasoning") | {"choices": [m, m, m, m]})
+    assert T.identical_options(r) == [["A", "B", "C", "D"]]
+    for task in T.TASK_FILES:  # every normal fake item has different options
+        assert T.identical_options(T.render(task, 0, item(task))) == []
+
+
 def test_remove_numbers_removes_only_the_input_series():
     q = T.to_question(T.render("time_series_forecasting", 0, item("time_series_forecasting")))
     out, drops = remove_numbers([q], level="none", seed=0, cfg=None)
@@ -266,8 +286,12 @@ def test_stratified_sample_gives_unused_quota_to_other_tasks():
 
 
 def test_convert_items_drops_pool_and_pairing():
+    raw = raw_benchmark()
+    same = raw["numerical_reasoning"][0]["choices"][0]
+    raw["numerical_reasoning"][0]["choices"] = [same, same, "3.5", "4.5"]
+    raw["qualitative_decision"][0]["choices"] = ["Refer", "Refer", "Discharge", "Admit"]
     res = T.convert_items(
-        raw_benchmark(),
+        raw,
         count=len,  # characters as "tokens"
         max_model_len=T.ANSWER_ROOM + 3000,
         sample_size=40,
@@ -276,8 +300,13 @@ def test_convert_items_drops_pool_and_pairing():
         dropped={"timeseriesexam_overlap": 7},
     )
     assert res.drops["timeseriesexam_overlap"] == {"perception": 7}
-    assert res.drops["too_long"]["qualitative_decision"] == 15  # every fake ECG
+    # checked before the length: the long ECG item with identical options counts only once
+    assert res.drops["identical_options"] == {"numerical_reasoning": 1, "qualitative_decision": 1}
+    assert res.drops["too_long"]["qualitative_decision"] == 14  # every other fake ECG
+    assert res.drops.keys() <= T.DROP_REASONS.keys()  # every reason is documented
     ids = {q.question_id for q in res.sample}
+    dropped = {"tsrbench_numerical_reasoning_0000", "tsrbench_qualitative_decision_0000"}
+    assert not dropped & (ids | {q.question_id for q in res.pool})
     assert len(ids) == 40 and not ids & {q.question_id for q in res.pool}
     fs = {q.question_id for q in res.few_shot}
     assert fs <= ids
@@ -288,7 +317,7 @@ def test_convert_items_drops_pool_and_pairing():
 # ---------------------------------------------------------------- whole run
 
 
-def _write_raw(root, n=15):
+def _write_raw(root, n=15, revision=T.REVISION):
     for task, rel in T.TASK_FILES.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -297,29 +326,55 @@ def _write_raw(root, n=15):
     (root / "perception" / "perception.jsonl").write_text('{"q": 1}\n{"q": 2}\n')
     meta = root / ".cache" / "huggingface" / "download" / "reasoning"
     meta.mkdir(parents=True)
-    (meta / "causal_reasoning.jsonl.metadata").write_text("0123abc\nxyz\n")
+    (meta / "causal_reasoning.jsonl.metadata").write_text(f"{revision}\nxyz\n")
 
 
-def test_convert_writes_ids_sample_and_few_shot(tmp_path, monkeypatch, caplog):
-    _write_raw(tmp_path / "raw" / "tsrbench")
-    monkeypatch.setattr(T, "load_token_counter", lambda _dir: len)
-    cfg = load_config(
+def _cfg(tmp_path, size=30):
+    return load_config(
         "configs/e6_tsrbench.yaml",
         [
             f"data.raw_dir={tmp_path / 'raw'}",
             f"data.question_dir={tmp_path / 'questions'}",
             f"data.splits_dir={tmp_path / 'splits'}",
-            "data.benchmark_sample_size=30",
+            f"data.benchmark_sample_size={size}",
             f"inference.max_model_len={T.ANSWER_ROOM + 3000}",
         ],
     )
+
+
+def test_convert_writes_ids_sample_and_few_shot(tmp_path, monkeypatch, caplog):
+    _write_raw(tmp_path / "raw" / "tsrbench")
+    monkeypatch.setattr(T, "load_token_counter", lambda _dir: len)
     with caplog.at_level(logging.INFO):
-        ids_path, src, fs = T.convert(cfg)
-    assert "dataset revision 0123abc" in caplog.text
+        ids_path, src, fs = T.convert(_cfg(tmp_path))
     assert "timeseriesexam_overlap: 2" in caplog.text
     ids = read_ids(ids_path)
     assert ids == [q.question_id for q in read_questions(src)] and len(ids) == 30
     assert {q.question_id for q in read_questions(fs)} <= set(ids)
+
+
+def test_convert_keeps_a_committed_id_list(tmp_path, monkeypatch):
+    _write_raw(tmp_path / "raw" / "tsrbench")
+    monkeypatch.setattr(T, "load_token_counter", lambda _dir: len)
+    ids_path, src, _fs = T.convert(_cfg(tmp_path))
+    first = read_ids(ids_path)
+    assert T.convert(_cfg(tmp_path))[0] == ids_path  # same sample: accepted
+    assert read_ids(ids_path) == first
+    with pytest.raises(ConfigError, match="different sample ids; refusing to overwrite"):
+        T.convert(_cfg(tmp_path, size=29))
+    assert read_ids(ids_path) == first  # untouched, and the questions too
+    assert [q.question_id for q in read_questions(src)] == first
+    ids_path.unlink()  # changing the sample on purpose
+    T.convert(_cfg(tmp_path, size=29))
+    assert len(read_ids(ids_path)) == 29
+
+
+def test_convert_refuses_another_dataset_revision(tmp_path, monkeypatch):
+    _write_raw(tmp_path / "raw" / "tsrbench", revision="0123abc")
+    monkeypatch.setattr(T, "load_token_counter", lambda _dir: len)
+    with pytest.raises(ConfigError, match=f"dataset revision 0123abc, expected {T.REVISION}"):
+        T.convert(_cfg(tmp_path))
+    assert not (tmp_path / "splits").exists()  # nothing written
 
 
 def test_convert_needs_the_files_and_the_tokenizer(tmp_path, monkeypatch):

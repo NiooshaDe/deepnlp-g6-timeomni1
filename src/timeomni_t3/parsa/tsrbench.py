@@ -25,7 +25,11 @@ Decisions (10 Dec 2026):
    so zero-shot, few-shot and no-numbers stay paired.
 
 The 4 TimeSeriesExam tasks (all of ``perception/``) are dropped as ``timeseriesexam_overlap``
-(team rule: TimeOmni-1 Appendix K already covers TimeSeriesExam).
+(team rule: TimeOmni-1 Appendix K already covers TimeSeriesExam). A question whose options are
+not all different after formatting is dropped as ``identical_options`` (before the length check).
+
+``t3-convert`` refuses to overwrite a committed id list with a different sample; delete the file
+to change the sample on purpose (same rule as ``t3-sample``).
 
 Every question gets ``task_type = "scenario_understanding"`` (the official scorer only accepts
 the 4 TimeOmni task names; it accepts any option letter) and TimeOmni's choice-task system
@@ -50,7 +54,7 @@ from pathlib import Path
 from typing import Any
 
 from timeomni_t3.common.config import ConfigError, ExperimentConfig
-from timeomni_t3.common.ids import write_ids
+from timeomni_t3.common.ids import read_ids, write_ids
 from timeomni_t3.common.paths import few_shot_question_path, sample_ids_path, source_question_path
 from timeomni_t3.common.records import write_questions
 from timeomni_t3.common.schema import Question
@@ -104,6 +108,7 @@ POOL_PER_TASK = 10
 
 DROP_REASONS: dict[str, str] = {
     "timeseriesexam_overlap": "TimeSeriesExam task (perception), covered by TimeOmni App. K",
+    "identical_options": "two or more options have the same text after formatting",
     "too_long": "prompt longer than max_model_len minus the answer room",
     "too_long_fewshot": "few-shot prompt longer than max_model_len minus the answer room",
 }
@@ -316,6 +321,19 @@ def check_rendered(r: Rendered) -> None:
         raise ValueError(f"{r.question_id}: gold {r.answer!r} not in {sorted(parsed.options)}")
 
 
+def identical_options(r: Rendered) -> list[list[str]]:
+    """Groups of option letters with the same text after formatting (empty list: all differ).
+
+    Such a question can't be answered fairly: the model may pick the gold's text under another
+    letter. In TSRBench @ ``de20bef`` it happens only for 3 causal items, where the options are
+    already identical strings in the source data; the number format adds no new case.
+    """
+    by_text: dict[str, list[str]] = defaultdict(list)
+    for letter, text in sorted(parse_text(r.problem, choice=True).options.items()):
+        by_text[text.strip()].append(letter)
+    return [letters for letters in by_text.values() if len(letters) > 1]
+
+
 def to_question(r: Rendered) -> Question:
     return Question(
         question_id=r.question_id,
@@ -476,6 +494,9 @@ def convert_items(
         for i, item in enumerate(raw[task]):
             r = render(task, i, item)
             check_rendered(r)
+            if identical_options(r):
+                drops["identical_options"][task] += 1
+                continue
             q = to_question(r)
             if prompt_tokens(q, count) > limit:
                 drops["too_long"][task] += 1
@@ -499,12 +520,15 @@ def convert_items(
 
 
 def check_revision(raw_dir: Path) -> None:
-    """Warn if the Hugging Face download metadata names another dataset commit."""
+    """Refuse files that the Hugging Face download metadata marks as another dataset commit."""
     meta = raw_dir / ".cache" / "huggingface" / "download"
     for path in sorted(meta.rglob("*.jsonl.metadata")):
         found = path.read_text(encoding="utf-8").split("\n", 1)[0].strip()
         if found != REVISION:
-            log.warning("%s: dataset revision %s, expected %s", path.name, found, REVISION)
+            raise ConfigError(
+                f"{path.name}: dataset revision {found}, expected {REVISION}; download again "
+                "with --revision (see notes/parsa/p2-07-tsrbench-counts.md)"
+            )
 
 
 def load_raw(raw_dir: Path) -> tuple[dict[str, list[dict[str, Any]]], dict[str, int]]:
@@ -555,7 +579,13 @@ def convert(cfg: ExperimentConfig) -> list[Path]:
     )
     split = cfg.data.splits[0]
     ids_path = sample_ids_path(cfg)
-    write_ids(ids_path, [q.question_id for q in result.sample])
+    ids = [q.question_id for q in result.sample]
+    if ids_path.is_file() and read_ids(ids_path) != ids:
+        raise ConfigError(
+            f"{ids_path} already exists with different sample ids; refusing to overwrite a "
+            "committed id list (delete it first to change the sample on purpose)"
+        )
+    write_ids(ids_path, ids)
     src = source_question_path(cfg, split)
     write_questions(src, result.sample)
     fs = few_shot_question_path(cfg, split)
