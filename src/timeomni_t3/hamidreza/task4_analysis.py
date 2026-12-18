@@ -32,8 +32,12 @@ Checks (any failure raises :class:`AnalysisError`):
 * the official file must be dataset revision ``a9ee07f``, and every scored answer must match its
   original question exactly (:func:`timeomni_t3.shared.stats.check_against_originals`);
 * every Task 4 question appears at most once. A missing question is an error, unless
-  ``allow_missing`` is set, and then it is counted and reported;
-* ``scores.json``'s own Task 4 summary must agree with the items (count, success rate, valid score).
+  ``allow_missing`` is set, and then it is counted and reported. If every answer is missing,
+  ``success_rate`` and ``acc_valid`` are undefined (``None``);
+* ``scores.json`` must contain a Task 4 summary, and it must agree with the items (count, success
+  rate, valid score). A run without one is refused even with ``allow_missing``: that option covers
+  missing answers inside an existing Task 4 result, while an absent summary is a structural
+  input problem, so the run's Task 4 result cannot be checked.
 
 Run: ``python -m timeomni_t3.hamidreza.task4_analysis --config configs/e0_reproduction.yaml``.
 It writes to ``<run dir>/task4_analysis/`` (under ``outputs/``, not tracked) and never touches
@@ -76,6 +80,7 @@ _PEAK = re.compile(r"Peak rate ([\d.]+) \$/kWh")
 _MONTH = re.compile(r"from (\d{4}-\d{2})-\d{2}")
 _OPTION = re.compile(r"(?m)^([A-Z]): ")
 _LETTER = re.compile(r"[A-Z]")
+_NON_LETTER = re.compile(r"[^a-zA-Z\s]")
 
 
 class AnalysisError(ValueError):
@@ -103,8 +108,9 @@ class Answer:
         """The predicted letter of a valid answer, ``other`` if it isn't one letter."""
         if self.cls not in ("correct", "incorrect"):
             return None
-        # get_score.py compares ``strip().upper()`` with the gold letter.
-        p = self.predicted.upper()
+        # As upstream ``compute_reward``: drop everything but letters and spaces, then compare
+        # ``strip().upper()`` with the gold letter, so ``B.`` and ``(B)`` count as ``B``.
+        p = _NON_LETTER.sub("", self.predicted).strip().upper()
         return p if _LETTER.fullmatch(p) else "other"
 
 
@@ -192,7 +198,10 @@ def load_run(
 def _check_summary(s: Any, items: Sequence[ScoredItem], run_dir: Path) -> None:
     """``scores.json``'s own Task 4 line must agree with its items."""
     if s is None:
-        raise AnalysisError(f"{run_dir}: scores.json has no {TASK} summary")
+        raise AnalysisError(
+            f"{run_dir}: scores.json has no {TASK} summary, so its Task 4 result can't be "
+            "checked (--allow-missing covers missing answers, not a missing Task 4 section)"
+        )
     n, valid = len(items), [x for x in items if x.is_valid]
     vscore = sum(x.reward for x in valid) / len(valid) if valid else 0.0
     ok = (
@@ -208,16 +217,21 @@ def _check_summary(s: Any, items: Sequence[ScoredItem], run_dir: Path) -> None:
 
 
 def summarise(answers: Sequence[Answer]) -> dict[str, Any]:
-    """Counts per class plus the three rates (percent; None when undefined)."""
+    """Counts per class plus the three rates (percent; None when undefined).
+
+    ``success_rate`` is valid / answered, as ``get_score.py``; ``acc_all`` is correct / all
+    official questions, so missing answers stay visible.
+    """
     c = Counter(a.cls for a in answers)
     n = len(answers)
     valid = c["correct"] + c["incorrect"]
+    answered = n - c["missing"]  # get_score.py only sees the answered items
     return {
         "n": n,
         **{k: c[k] for k in CLASSES},
         "acc_valid": 100 * c["correct"] / valid if valid else None,
         "acc_all": 100 * c["correct"] / n if n else None,
-        "success_rate": 100 * valid / n if n else None,
+        "success_rate": 100 * valid / answered if answered else None,
     }
 
 

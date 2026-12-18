@@ -146,6 +146,69 @@ def test_missing_answers_are_an_error_unless_allowed(workspace):
     s = t4.summarise(t4.load_run(cfg, folder, allow_missing=True, **kw))
     assert (s["n"], s["missing"], s["acc_valid"]) == (273, 3, 100.0)
     assert s["acc_all"] == pytest.approx(100 * 270 / 273)
+    assert s["success_rate"] == 100.0  # valid / answered, as get_score.py
+
+
+def test_success_rate_uses_answered_questions_as_get_score_does():
+    # Parsa's case: 10 questions, 2 missing, 6 valid -> get_score.py reports 6 / 8 = 75 %.
+    qs = [_question(i, "id") for i in range(10)]
+    cls = ["correct"] * 4 + ["incorrect"] * 2 + ["invalid_empty"] * 2 + ["missing"] * 2
+    s = t4.summarise([t4.Answer(q, None, c) for q, c in zip(qs, cls, strict=True)])
+    assert (s["n"], s["missing"]) == (10, 2)
+    assert s["success_rate"] == pytest.approx(75.0)
+    assert s["acc_valid"] == pytest.approx(100 * 4 / 6)
+    assert s["acc_all"] == pytest.approx(40.0)
+
+
+def test_every_answer_missing_gives_no_success_rate_and_no_division_by_zero():
+    # --allow-missing with nothing answered: get_score.py would see no item, so the rate is
+    # undefined (None), not 0 %; acc_all still divides by all official questions.
+    answers = [t4.Answer(_question(i, "id"), None, "missing") for i in range(10)]
+    s = t4.summarise(answers)
+    assert (s["n"], s["missing"], s["correct"], s["incorrect"]) == (10, 10, 0, 0)
+    assert s["success_rate"] is None and s["acc_valid"] is None
+    assert s["acc_all"] == 0.0
+    for group in t4.breakdown(answers, "domain").values():
+        assert group["success_rate"] is None and group["acc_all"] == 0.0
+    assert t4.predicted_letters(answers) == {}
+
+
+def test_run_with_a_task4_summary_but_every_answer_missing_reports_no_success_rate(workspace):
+    # Task 4 structure present (summary with 0 samples), every answer missing: --allow-missing
+    # counts all 188 as missing and the success rate is undefined, not 0 %.
+    cfg = workspace["cfg"]
+    folder = run_path(cfg, "id", "timeomni-1-7b")
+    others = [_scored(q, "correct") for q in _originals("id") if q.task_type != t4.TASK]
+    _write_run(folder, others, model="timeomni-1-7b", split="id")
+    rows = json.loads((folder / "scores.json").read_text())
+    rows[0][t4.TASK] = {
+        "overall_score": 0.0,
+        "success_rate": 0.0,
+        "valid_score": 0.0,
+        "total_samples": 0,
+        "valid_samples": 0,
+    }
+    (folder / "scores.json").write_text(json.dumps(rows))
+    with pytest.raises(t4.AnalysisError, match="188 of 188"):
+        t4.load_run(cfg, folder, model="timeomni-1-7b", split="id", allow_missing=False)
+    s = t4.summarise(
+        t4.load_run(cfg, folder, model="timeomni-1-7b", split="id", allow_missing=True)
+    )
+    assert (s["n"], s["missing"]) == (188, 188)
+    assert s["success_rate"] is None and s["acc_valid"] is None and s["acc_all"] == 0.0
+
+
+def test_run_without_a_task4_summary_is_refused_even_with_allow_missing(workspace):
+    # No Task 4 section at all is a structural input problem, not a missing-answer case: the
+    # run is refused with a named error whether or not --allow-missing is set.
+    cfg = workspace["cfg"]
+    folder = run_path(cfg, "id", "timeomni-1-7b")
+    others = [_scored(q, "correct") for q in _originals("id") if q.task_type != t4.TASK]
+    _write_run(folder, others, model="timeomni-1-7b", split="id")
+    with pytest.raises(t4.AnalysisError, match="188 of 188"):
+        t4.load_run(cfg, folder, model="timeomni-1-7b", split="id", allow_missing=False)
+    with pytest.raises(t4.AnalysisError, match=r"has no decision_making summary.*not a missing"):
+        t4.load_run(cfg, folder, model="timeomni-1-7b", split="id", allow_missing=True)
 
 
 @pytest.mark.parametrize(
@@ -343,8 +406,11 @@ def test_predicted_letters_count_valid_answers_and_flag_non_letters():
         _answer("<answer> b </answer>", "correct"),
         _answer("<answer>Option B</answer>"),
         _answer("<answer>C</answer>"),
+        _answer("<answer>B.</answer>", "correct"),
+        _answer("<answer>(d)</answer>"),
         _answer("", "invalid_empty"),
         t4.Answer(_question(2, "id"), None, "missing"),
     ]
-    assert [a.letter for a in answers] == ["B", "other", "C", None, None]
-    assert t4.predicted_letters(answers) == {"B": 1, "C": 1, "other": 1}
+    # Upstream drops non-letters before comparing, so ``B.`` and ``(d)`` are single letters.
+    assert [a.letter for a in answers] == ["B", "other", "C", "B", "D", None, None]
+    assert t4.predicted_letters(answers) == {"B": 2, "C": 1, "D": 1, "other": 1}
