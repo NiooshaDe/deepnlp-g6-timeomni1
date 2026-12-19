@@ -928,3 +928,63 @@ def test_wrong_answers_section(ws):
         a.question.question_id for a in t1.wrong_sample(run, t1.READ_PER_RUN, ws.experiment.seed)
     ]
     assert "seed 42" in text and "open (not scored yet)" in text
+
+
+# ---------------------------------------- 10. the command: all six tables in one file
+
+SECTIONS = [
+    "## 1. Scores vs paper",
+    "## 2. The length cue",
+    "## 3. By domain",
+    "## 4. Prompt length",
+    "## 5. Answer format and length",
+    "## 6. Wrong answers to read",
+]
+
+
+def test_analyse_writes_all_six_tables(ws, tmp_path):
+    out = t1.analyse(ws, out=tmp_path / "tables.md", counter=len)  # 1 "token" per character
+    text = out.read_text(encoding="utf-8")
+    assert text.startswith("# P2-04 · Task 1 reproduction tables (generated)\n")
+    positions = [text.index(s) for s in SECTIONS]
+    assert positions == sorted(positions)
+    assert "Skipped" not in text
+    assert "| timeomni-1-7b | ood | scored | 899 |" in text  # table 1, the synthetic runs
+    assert "| qwen2.5-7b-instruct | id | open (not scored yet) |" in text
+    table_2a = text.split("### 2a.")[1].split("### 2b.")[0]
+    assert "| id | 200 |" in table_2a and "| ood | 899 |" in table_2a  # Task 1 only, not +3
+    # counts, ids and letters only: no question text, no model output
+    assert "SYNTHETIC" not in text  # question text
+    cleaned = text.replace("`<answer>…</answer>`", "")  # the 5a footnote names the tag
+    for output in filter(None, set(PATTERN)):  # the synthetic model outputs
+        assert output not in cleaned
+
+
+def test_analyse_without_a_tokenizer(ws, tmp_path):
+    out = t1.analyse(ws, tokenizer_dir=tmp_path / "none", out=tmp_path / "t.md")
+    text = out.read_text(encoding="utf-8")
+    assert text.count("Skipped: no tokenizer") == 2  # table 4 and table 5c
+
+
+def test_a_missing_tokenizers_package_means_no_tokenizer(ws, tmp_path, monkeypatch):
+    def no_package(_dir):
+        raise ModuleNotFoundError("No module named 'tokenizers'")
+
+    monkeypatch.setattr(t1, "load_token_counter", no_package)
+    text = t1.analyse(ws, out=tmp_path / "t.md").read_text(encoding="utf-8")
+    assert text.count("Skipped: no tokenizer") == 2
+
+
+def test_main_writes_the_file_and_reports_errors(ws, tmp_path, capsys):
+    sets = ["--set", f"data.raw_dir={ws.data.raw_dir}", "--set", f"output.dir={ws.output.dir}"]
+    out = tmp_path / "tables.md"
+    args = ["--config", E0, *sets, "--out", str(out), "--tokenizer-dir", str(tmp_path / "none")]
+    assert t1.main(args) == 0
+    assert out.is_file() and f"wrote {out}" in capsys.readouterr().out
+    items = _items("id")
+    del items[5]  # one Task 1 answer missing
+    _write_run(run_path(ws, "id", "timeomni-1-7b"), items, model="timeomni-1-7b", split="id")
+    assert t1.main(args) == 1
+    assert "pass --allow-missing" in capsys.readouterr().err
+    assert t1.main([*args, "--allow-missing"]) == 0
+    assert "| timeomni-1-7b | id | scored | 200 | 199 |" in out.read_text(encoding="utf-8")
