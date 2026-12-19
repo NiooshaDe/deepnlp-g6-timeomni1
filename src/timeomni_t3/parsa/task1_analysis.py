@@ -41,8 +41,15 @@ from timeomni_t3.common.config import ExperimentConfig
 from timeomni_t3.common.paths import run_path
 from timeomni_t3.common.records import read_scores
 from timeomni_t3.common.schema import Question, RunSettings, ScoredItem, TaskScore
-from timeomni_t3.parsa.testset_analysis import PAPER_ACC, PAPER_TEST_COUNTS
+from timeomni_t3.parsa.testset_analysis import (
+    PAPER_ACC,
+    PAPER_TEST_COUNTS,
+    Item,
+    length_options,
+    length_rule,
+)
 from timeomni_t3.shared import stats
+from timeomni_t3.shared.problem_parser import parse_problem
 
 TASK = "scenario_understanding"
 SCORES_FILE = "scores.json"
@@ -301,4 +308,151 @@ def section_scores(runs: Mapping[tuple[str, str], Run | None], cfg: ExperimentCo
         "±2 SE is more than sampling noise alone explains. Success rate = valid / answered "
         "(upstream `get_score.py`); acc (all) counts every official question. Batch size and "
         "minutes come from `run.json`; it records no vLLM version.\n"
+    )
+
+
+# ---------------------------------------------------------------- table 2: the length cue
+
+REFERENCE_HEADERS = (
+    "split",
+    "n",
+    "rule n/a",
+    "chance",
+    "most common gold letter",
+    "with a length option",
+    "gold among them",
+    "rule acc (with)",
+    "rule acc (all)",
+)
+CUE_HEADERS = (
+    "model",
+    "split",
+    "status",
+    "with: valid",
+    "with: picks a length option",
+    "with: acc",
+    "acc if it picks one",
+    "acc if not",
+    "without: valid",
+    "without: acc",
+    "rule n/a",
+)
+
+
+def parsed(q: Question, split: str = "") -> Item:
+    """A question with its parsed series and options (the shared parser, as in P2-01)."""
+    return Item(split, q, parse_problem(q))
+
+
+def _pct(k: int, n: int) -> float | None:
+    return 100 * k / n if n else None
+
+
+def _count(k: int, n: int) -> str:
+    """``k (share of n %)``."""
+    pct = _pct(k, n)
+    return f"{k} ({NONE if pct is None else f'{pct:.1f} %'})"
+
+
+def _mean_pct(xs: Sequence[float]) -> float | None:
+    return 100 * sum(xs) / len(xs) if xs else None
+
+
+def reference_row(split: str, items: Sequence[Item]) -> list[str]:
+    """Table 2a: what the questions alone give, without a model. Shares are of the questions
+    the rule applies to; "most common gold letter" is of all questions."""
+    applicable = [(i, length_options(i)) for i in items]
+    ok = [(i, hits) for i, hits in applicable if hits is not None]
+    with_opt = [(i, hits) for i, hits in ok if hits]
+    gold_in = sum(i.question.response in hits for i, hits in with_opt)
+    golds = Counter(i.question.response for i in items)
+    rule_with = [r for i, _ in with_opt if (r := length_rule(i)) is not None]
+    rule_all = [r for i, _ in ok if (r := length_rule(i)) is not None]
+    cells = [
+        split,
+        str(len(items)),
+        str(len(items) - len(ok)),
+        _num(_mean_pct([1 / len(i.parsed.options) for i, _ in ok])),
+        _num(_pct(golds.most_common(1)[0][1], len(items)) if items else None),
+        _count(len(with_opt), len(ok)),
+        _count(gold_in, len(with_opt)),
+        _num(_mean_pct(rule_with)),
+        _num(_mean_pct(rule_all)),
+    ]
+    return [cell(c) for c in cells]
+
+
+def cue_row(model: str, split: str, run: Run | None) -> list[str]:
+    """Table 2b: does the model pick the option that states the length? Valid answers only,
+    split by whether the question has such an option."""
+    if run is None:
+        row = dict.fromkeys(CUE_HEADERS, NONE)
+        row.update(model=model, split=split, status="open (not scored yet)")
+        return [cell(row[h]) for h in CUE_HEADERS]
+    with_opt: list[tuple[Answer, list[str]]] = []
+    without: list[Answer] = []
+    not_applicable = 0
+    for a in run.answers:
+        hits = length_options(parsed(a.question, split))
+        if hits is None:
+            not_applicable += 1
+        elif a.cls in VALID:
+            if hits:
+                with_opt.append((a, hits))
+            else:
+                without.append(a)
+    picks = [a for a, hits in with_opt if a.letter in hits]
+    others = [a for a, hits in with_opt if a.letter not in hits]
+
+    def acc(xs: Sequence[Answer]) -> str:
+        return _num(_pct(sum(a.cls == "correct" for a in xs), len(xs)))
+
+    cells = [
+        model,
+        split,
+        "scored",
+        str(len(with_opt)),
+        _count(len(picks), len(with_opt)),
+        acc([a for a, _ in with_opt]),
+        acc(picks),
+        acc(others),
+        str(len(without)),
+        acc(without),
+        str(not_applicable),
+    ]
+    return [cell(c) for c in cells]
+
+
+def _md_table(headers: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
+    lines = [
+        "| " + " | ".join(headers) + " |",
+        "|" + "---|" * len(headers),
+        *("| " + " | ".join(r) + " |" for r in rows),
+    ]
+    return "\n".join(lines)
+
+
+def section_length_cue(
+    items: Mapping[str, Sequence[Item]],
+    runs: Mapping[tuple[str, str], Run | None],
+    cfg: ExperimentConfig,
+) -> str:
+    """Table 2: the "stated length" rule from P2-01, without a model (2a) and per run (2b).
+    ``items``: the official Task 1 questions per split."""
+    ref = [reference_row(s, items[s]) for s in cfg.data.splits]
+    cue = [cue_row(m, s, runs.get((m, s))) for m in cfg.model.names for s in cfg.data.splits]
+    return (
+        "## 2. The length cue\n\n"
+        "Every Task 1 question states the length of its series. The rule from P2-01 picks the "
+        "option whose text contains that number as a whole number (uniformly among several; "
+        "a uniform guess when no option contains it).\n\n"
+        "### 2a. Without a model\n\n"
+        + _md_table(REFERENCE_HEADERS, ref)
+        + "\n\nShares and rule accuracies are of the questions the rule applies to (one "
+        "series, parsed options); rule accuracies are expected values.\n\n"
+        "### 2b. The model and the length option (valid answers)\n\n"
+        + _md_table(CUE_HEADERS, cue)
+        + "\n\n*with*: questions where at least one option states the length; *without*: "
+        "none does, so the cue can't help. A model that leans on the cue is much better on "
+        "*with* than on *without*.\n"
     )

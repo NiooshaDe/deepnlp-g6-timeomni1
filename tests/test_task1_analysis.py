@@ -430,3 +430,149 @@ def test_score_row_signs_and_undefined_values():
     ]
     missing = _score(["missing"] * 2)
     assert [missing[k] for k in ("answered", "success rate", "acc (all)")] == ["0", "–", "0.0"]
+
+
+# ---------------------------------------- 5. table 2: the length cue
+
+WITH = "Every hour for 4 hours, 4 samples."  # option C states the series length (4)
+WITHOUT = "Every hour for a while."
+
+
+def _scenario_q(i: int, gold: str, option_c: str | None) -> Question:
+    """A Task 1 question that the shared parser reads; ``option_c=None``: no series at all."""
+    if option_c is None:
+        problem = "SYNTHETIC, no series.\n\nOptions:\nA. one\nB. two\nC. three\nD. four\n"
+    else:
+        problem = (
+            "SYNTHETIC. The input series is:[1, 2, 3, 4].\nThe input length is:4.\n\nOptions:\n"
+            "A. Daily data over two years, 730 observations.\nB. Hourly data for a week.\n"
+            f"C. {option_c}\nD. Monthly data for 10 years, 120 points.\n"
+        )
+    return _question(i, gold).model_copy(update={"problem": problem})
+
+
+def _answer(q: Question, pred_rat: str) -> t1.Answer:
+    letter = t1.extract_letter(pred_rat)
+    item = ScoredItem(
+        **q.model_dump(exclude={"source_category"}),
+        pred_rat=pred_rat,
+        reward=1.0 if letter == q.response else 0.0,
+        is_valid=letter is not None and not stats.is_empty_output(pred_rat),
+    )
+    return t1.Answer(q, item, t1.classify(item))
+
+
+def _cells(headers: tuple[str, ...], cells: list[str]) -> dict[str, str]:
+    return dict(zip(headers, cells, strict=True))
+
+
+def test_reference_row_without_a_model():
+    qs = [
+        _scenario_q(0, "C", WITH),  # rule picks C: right
+        _scenario_q(1, "A", WITH),  # rule picks C: wrong
+        _scenario_q(2, "C", WITHOUT),  # rule guesses among 4: 0.25
+        _scenario_q(3, "B", WITHOUT),
+        _scenario_q(4, "A", None),  # not applicable
+    ]
+    row = _cells(t1.REFERENCE_HEADERS, t1.reference_row("id", [t1.parsed(q) for q in qs]))
+    assert row == {
+        "split": "id",
+        "n": "5",
+        "rule n/a": "1",
+        "chance": "25.0",
+        "most common gold letter": "40.0",
+        "with a length option": "2 (50.0 %)",
+        "gold among them": "1 (50.0 %)",
+        "rule acc (with)": "50.0",
+        "rule acc (all)": "37.5",  # (1 + 0 + 0.25 + 0.25) / 4
+    }
+
+
+def test_cue_row_splits_by_the_length_option():
+    answers = [
+        _answer(_scenario_q(0, "C", WITH), "<answer>C</answer>"),  # picks it, right
+        _answer(_scenario_q(1, "A", WITH), "<answer>C</answer>"),  # picks it, wrong
+        _answer(_scenario_q(2, "A", WITH), "<answer>A</answer>"),  # ignores it, right
+        _answer(_scenario_q(3, "C", WITH), ""),  # empty: not a valid answer
+        _answer(_scenario_q(4, "B", WITHOUT), "<answer>B</answer>"),
+        _answer(_scenario_q(5, "C", WITHOUT), "<answer>D</answer>"),
+        _answer(_scenario_q(6, "A", None), "<answer>A</answer>"),  # rule n/a: left out
+    ]
+    run = t1.Run("timeomni-1-7b", "id", _fake_run(["correct"]).settings, tuple(answers), 0)
+    row = _cells(t1.CUE_HEADERS, t1.cue_row("timeomni-1-7b", "id", run))
+    assert row == {
+        "model": "timeomni-1-7b",
+        "split": "id",
+        "status": "scored",
+        "with: valid": "3",
+        "with: picks a length option": "2 (66.7 %)",
+        "with: acc": "66.7",
+        "acc if it picks one": "50.0",
+        "acc if not": "100.0",
+        "without: valid": "2",
+        "without: acc": "50.0",
+        "rule n/a": "1",
+    }
+
+
+def test_cue_row_open_and_empty_groups():
+    row = _cells(t1.CUE_HEADERS, t1.cue_row("qwen2.5-7b-instruct", "ood", None))
+    assert row["status"] == "open (not scored yet)"
+    assert {v for k, v in row.items() if k not in ("model", "split", "status")} == {"–"}
+    only_without = t1.Run(
+        "timeomni-1-7b",
+        "id",
+        _fake_run(["correct"]).settings,
+        (_answer(_scenario_q(0, "B", WITHOUT), "<answer>B</answer>"),),
+        0,
+    )
+    row = _cells(t1.CUE_HEADERS, t1.cue_row("timeomni-1-7b", "id", only_without))
+    assert row["with: valid"] == "0" and row["with: picks a length option"] == "0 (–)"
+    assert row["with: acc"] == row["acc if it picks one"] == row["acc if not"] == "–"
+    assert (row["without: valid"], row["without: acc"]) == ("1", "100.0")
+
+
+def test_length_cue_section_has_both_tables_in_order(ws):
+    items = [t1.parsed(_scenario_q(i, "C", WITH)) for i in range(3)]
+    runs = {("timeomni-1-7b", "id"): None}
+    text = t1.section_length_cue({"id": items, "ood": items}, runs, ws)
+    assert text.startswith("## 2. The length cue\n")
+    assert "### 2a." in text and "### 2b." in text and text.index("### 2a.") < text.index("### 2b.")
+    rows_2b = [line for line in text.split("### 2b.")[1].splitlines() if line.startswith("| ")]
+    assert [r.split(" | ")[:2] for r in rows_2b[1:]] == [
+        ["| timeomni-1-7b", "id"],
+        ["| timeomni-1-7b", "ood"],
+        ["| qwen2.5-7b-instruct", "id"],
+        ["| qwen2.5-7b-instruct", "ood"],
+    ]
+    rows_2a = [line for line in text.split("### 2b.")[0].splitlines() if line.startswith("| ")]
+    assert [r.split(" | ")[0] for r in rows_2a[1:]] == ["| id", "| ood"]
+
+
+def _two_length_options(i: int, gold: str) -> Question:
+    """3 options, B and C both state the length (4): the rule picks between two."""
+    problem = (
+        "SYNTHETIC. The input series is:[1, 2, 3, 4].\nThe input length is:4.\n\nOptions:\n"
+        "A. Daily data over two years, 730 observations.\nB. Daily data, 4 samples.\n"
+        "C. Every hour for 4 hours.\n"
+    )
+    return _question(i, gold).model_copy(update={"problem": problem})
+
+
+def test_two_length_options_and_three_choices():
+    row = _cells(
+        t1.REFERENCE_HEADERS, t1.reference_row("ood", [t1.parsed(_two_length_options(0, "B"))])
+    )
+    assert (row["chance"], row["with a length option"], row["gold among them"]) == (
+        "33.3",
+        "1 (100.0 %)",
+        "1 (100.0 %)",
+    )
+    assert row["rule acc (with)"] == row["rule acc (all)"] == "50.0"  # one of the two
+    answer = _answer(_two_length_options(0, "C"), "<answer>C</answer>")  # the second one
+    run = t1.Run("timeomni-1-7b", "ood", _fake_run(["correct"]).settings, (answer,), 0)
+    row = _cells(t1.CUE_HEADERS, t1.cue_row("timeomni-1-7b", "ood", run))
+    assert (row["with: picks a length option"], row["acc if it picks one"]) == (
+        "1 (100.0 %)",
+        "100.0",
+    )
