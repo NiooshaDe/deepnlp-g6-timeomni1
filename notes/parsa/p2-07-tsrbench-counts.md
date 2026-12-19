@@ -1,6 +1,6 @@
 # P2-07 · TSRBench conversion: decisions and counts (10 Dec, updated 18 Dec)
 
-Source: Hugging Face `umd-zhou-lab/TSRBench`, revision `de20bef327be628cb79fc8f93965ba904470f3fc` (downloaded 7 Dec, 12 JSONL files, 4,125 questions; the converter refuses files whose download metadata names another revision). License not stated → evaluation only, never commit the data. Code: `src/timeomni_t3/parsa/tsrbench.py`, config `configs/e6_tsrbench.yaml`. Feasibility: `p2-06-tsrbench-go-no-go.md` (conditional GO, team decision after Ali).
+Source: Hugging Face `umd-zhou-lab/TSRBench`, revision `de20bef327be628cb79fc8f93965ba904470f3fc` (downloaded 7 Dec, 12 JSONL files, 4,125 questions; the converter pins the SHA-256 of all 12 files and refuses a missing or changed one; the pinned values match the ETags Hugging Face recorded at download, checked 19 Dec). License not stated → evaluation only, never commit the data. Code: `src/timeomni_t3/parsa/tsrbench.py`, config `configs/e6_tsrbench.yaml`. Feasibility: `p2-06-tsrbench-go-no-go.md` (conditional GO, team decision after Ali).
 
 Every question uses TimeOmni's choice-task system prompt, which is identical for Tasks 1, 2 and 4 (output format only), so `task_type = scenario_understanding` is only the label the official scorer needs.
 

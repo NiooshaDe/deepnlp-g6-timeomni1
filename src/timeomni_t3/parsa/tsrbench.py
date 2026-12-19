@@ -1,8 +1,9 @@
 """Extension B: TSRBench → TimeOmni questions (P2-07, owner: Parsa).
 
 Source: TSRBench (arXiv 2601.18744, ICML 2026), Hugging Face ``umd-zhou-lab/TSRBench`` at
-revision :data:`REVISION`, downloaded to ``data/raw/tsrbench/`` (gitignored; never commit the
-data, the license is not stated). Feasibility: ``notes/parsa/p2-06-tsrbench-go-no-go.md``;
+revision :data:`REVISION` (every file's SHA-256 is pinned in :data:`FILE_SHA256`), downloaded
+to ``data/raw/tsrbench/`` (gitignored; never commit the data, the license is not stated).
+Feasibility: ``notes/parsa/p2-06-tsrbench-go-no-go.md``;
 decisions and counts: ``notes/parsa/p2-07-tsrbench-counts.md``.
 
 Decisions (10 Dec 2026):
@@ -56,7 +57,7 @@ from typing import Any
 from timeomni_t3.common.config import ConfigError, ExperimentConfig
 from timeomni_t3.common.ids import read_ids, write_ids
 from timeomni_t3.common.paths import few_shot_question_path, sample_ids_path, source_question_path
-from timeomni_t3.common.records import write_questions
+from timeomni_t3.common.records import file_sha256, write_questions
 from timeomni_t3.common.schema import Question
 from timeomni_t3.parsa.testset_analysis import (
     CHAT_TEMPLATE,
@@ -98,6 +99,48 @@ TASK_FILES: dict[str, str] = {
 """TSRBench task (our ``source_category``) → file under ``data/raw/tsrbench/``."""
 
 DROPPED_FILES: dict[str, str] = {"perception/perception.jsonl": "timeseriesexam_overlap"}
+
+FILE_SHA256: dict[str, str] = {
+    "reasoning/abductive_reasoning.jsonl": (
+        "4eb3ef5269a06e14e1a7a33db0797e5b39d4366a46d052d5561f8eda2f8400f3"
+    ),
+    "reasoning/causal_reasoning.jsonl": (
+        "6b64686b14eaad15f3fad355910939cc925ecc2009ab174357b9ddc8032da9c7"
+    ),
+    "reasoning/deductive_reasoning.jsonl": (
+        "992512dc85aa0b88c4919968a2f15b9fde55d3fda1dfe7f85125dba249836712"
+    ),
+    "reasoning/etiological_reasoning.jsonl": (
+        "1f3dce8abe67f8b0df609022dacf0c899f86baed2baca59a16b30fe95f7cc989"
+    ),
+    "reasoning/inductive_reasoning.jsonl": (
+        "44dbc25e307a71de4ca32a046dcca272dfc9d90a05538858e590ea42a347ce6d"
+    ),
+    "reasoning/numerical_reasoning.jsonl": (
+        "3afb173538bf919fbd05a319d12f933d44f3e35c22ba4c5d7fda634b6789bb7b"
+    ),
+    "reasoning/temporal_relation_reasoning.jsonl": (
+        "c39f182046e962f8fb022dfa53ccf1d5ea863e1484f692a3e0319976136c774c"
+    ),
+    "prediction/event_prediction.jsonl": (
+        "ab21af890047f5ce1a63148a2524476292d66c5e14874cc75e6f2e65a20643f1"
+    ),
+    "prediction/time_series_forecasting.jsonl": (
+        "3989e00637156234692bc5a98ae26bc11b7ea4ab6ebca1ed8889a5b13d3b91dc"
+    ),
+    "decision/qualitative_decision.jsonl": (
+        "0114656d1d048d14da7830b4afee91126ef2d4ca86cf4f774e1949a66f22c280"
+    ),
+    "decision/quantitative_decision.jsonl": (
+        "ed42aa982cc5d4840628c45bcb29d79225abdcc613ff86954a80aa65f90a3489"
+    ),
+    "perception/perception.jsonl": (
+        "a47e933f62dd6cf7ddaf9556f264daca4f5ae5ed639dd3164d0b6d2b81e0303c"
+    ),
+}
+"""SHA-256 of every file at :data:`REVISION`, the dropped ones included (their counts are
+reported). Checked on 19 Dec against the ETags Hugging Face recorded at download: SHA-256 for the
+2 LFS files, git blob SHA-1 for the other 10; all 12 matched."""
 
 NO_FEW_SHOT: frozenset[str] = frozenset({"deductive_reasoning", "time_series_forecasting"})
 """Tasks without a few-shot condition: their 4 options are series, so a 3-shot prompt is about
@@ -519,15 +562,20 @@ def convert_items(
     return Conversion(sample, few_shot, pool, dict(drops), available)
 
 
-def check_revision(raw_dir: Path) -> None:
-    """Refuse files that the Hugging Face download metadata marks as another dataset commit."""
-    meta = raw_dir / ".cache" / "huggingface" / "download"
-    for path in sorted(meta.rglob("*.jsonl.metadata")):
-        found = path.read_text(encoding="utf-8").split("\n", 1)[0].strip()
-        if found != REVISION:
+_DOWNLOAD_HINT = "--revision, see notes/parsa/p2-07-tsrbench-counts.md"
+
+
+def check_files(raw_dir: Path) -> None:
+    """Refuse a missing file or one whose SHA-256 is not the pinned one (:data:`FILE_SHA256`)."""
+    for rel, expected in sorted(FILE_SHA256.items()):
+        path = raw_dir / rel
+        if not path.is_file():
+            raise ConfigError(f"{path} not found; download {DATASET} ({_DOWNLOAD_HINT})")
+        found = file_sha256(path)
+        if found != expected:
             raise ConfigError(
-                f"{path.name}: dataset revision {found}, expected {REVISION}; download again "
-                "with --revision (see notes/parsa/p2-07-tsrbench-counts.md)"
+                f"{path}: SHA-256 {found[:12]}…, expected {expected[:12]}… (revision "
+                f"{REVISION[:7]}); download again ({_DOWNLOAD_HINT})"
             )
 
 
@@ -537,17 +585,16 @@ def load_raw(raw_dir: Path) -> tuple[dict[str, list[dict[str, Any]]], dict[str, 
     for task, rel in TASK_FILES.items():
         path = raw_dir / rel
         if not path.is_file():
-            raise ConfigError(
-                f"{path} not found; download {DATASET} (see notes/parsa/p2-07-tsrbench-counts.md)"
-            )
+            raise ConfigError(f"{path} not found; download {DATASET} ({_DOWNLOAD_HINT})")
         lines = path.read_text(encoding="utf-8").splitlines()
         raw[task] = [json.loads(line) for line in lines if line.strip()]
     dropped: Counter[str] = Counter()
     for rel, reason in DROPPED_FILES.items():
         path = raw_dir / rel
-        if path.is_file():
-            text = path.read_text(encoding="utf-8")
-            dropped[reason] += sum(1 for line in text.splitlines() if line.strip())
+        if not path.is_file():  # its items must still be counted as dropped
+            raise ConfigError(f"{path} not found; download {DATASET} ({_DOWNLOAD_HINT})")
+        text = path.read_text(encoding="utf-8")
+        dropped[reason] += sum(1 for line in text.splitlines() if line.strip())
     return raw, dict(dropped)
 
 
@@ -557,7 +604,7 @@ def convert(cfg: ExperimentConfig) -> list[Path]:
     count = load_token_counter(DEFAULT_TOKENIZER_DIR)
     if count is None:
         raise ConfigError(f"{DEFAULT_TOKENIZER_DIR}/tokenizer.json not found (needs tokenizers)")
-    check_revision(raw_dir)
+    check_files(raw_dir)
     raw, dropped = load_raw(raw_dir)
     result = convert_items(
         raw,

@@ -5,12 +5,13 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import re
 
 import pytest
 
 from timeomni_t3.common.config import ConfigError, load_config
 from timeomni_t3.common.ids import read_ids
-from timeomni_t3.common.records import read_questions
+from timeomni_t3.common.records import file_sha256, read_questions
 from timeomni_t3.parsa import tsrbench as T
 from timeomni_t3.shared.problem_parser import parse_text
 from timeomni_t3.shared.remove_numbers import OMITTED
@@ -317,16 +318,15 @@ def test_convert_items_drops_pool_and_pairing():
 # ---------------------------------------------------------------- whole run
 
 
-def _write_raw(root, n=15, revision=T.REVISION):
+def _write_raw(root, monkeypatch, n=15):
+    """Fake TSRBench files, pinned as the official ones (no download metadata: not needed)."""
     for task, rel in T.TASK_FILES.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join(json.dumps(x) for x in raw_benchmark(n)[task]) + "\n")
     (root / "perception").mkdir()
     (root / "perception" / "perception.jsonl").write_text('{"q": 1}\n{"q": 2}\n')
-    meta = root / ".cache" / "huggingface" / "download" / "reasoning"
-    meta.mkdir(parents=True)
-    (meta / "causal_reasoning.jsonl.metadata").write_text(f"{revision}\nxyz\n")
+    monkeypatch.setattr(T, "FILE_SHA256", {rel: file_sha256(root / rel) for rel in T.FILE_SHA256})
 
 
 def _cfg(tmp_path, size=30):
@@ -343,7 +343,7 @@ def _cfg(tmp_path, size=30):
 
 
 def test_convert_writes_ids_sample_and_few_shot(tmp_path, monkeypatch, caplog):
-    _write_raw(tmp_path / "raw" / "tsrbench")
+    _write_raw(tmp_path / "raw" / "tsrbench", monkeypatch)
     monkeypatch.setattr(T, "load_token_counter", lambda _dir: len)
     with caplog.at_level(logging.INFO):
         ids_path, src, fs = T.convert(_cfg(tmp_path))
@@ -354,7 +354,7 @@ def test_convert_writes_ids_sample_and_few_shot(tmp_path, monkeypatch, caplog):
 
 
 def test_convert_keeps_a_committed_id_list(tmp_path, monkeypatch):
-    _write_raw(tmp_path / "raw" / "tsrbench")
+    _write_raw(tmp_path / "raw" / "tsrbench", monkeypatch)
     monkeypatch.setattr(T, "load_token_counter", lambda _dir: len)
     ids_path, src, _fs = T.convert(_cfg(tmp_path))
     first = read_ids(ids_path)
@@ -369,12 +369,32 @@ def test_convert_keeps_a_committed_id_list(tmp_path, monkeypatch):
     assert len(read_ids(ids_path)) == 29
 
 
-def test_convert_refuses_another_dataset_revision(tmp_path, monkeypatch):
-    _write_raw(tmp_path / "raw" / "tsrbench", revision="0123abc")
+def test_pinned_hashes_cover_every_file():
+    assert set(T.FILE_SHA256) == set(T.TASK_FILES.values()) | set(T.DROPPED_FILES)
+    assert all(re.fullmatch(r"[0-9a-f]{64}", h) for h in T.FILE_SHA256.values())
+
+
+def test_convert_refuses_a_changed_file(tmp_path, monkeypatch):
+    root = tmp_path / "raw" / "tsrbench"
+    _write_raw(root, monkeypatch)
     monkeypatch.setattr(T, "load_token_counter", lambda _dir: len)
-    with pytest.raises(ConfigError, match=f"dataset revision 0123abc, expected {T.REVISION}"):
+    with (root / "reasoning" / "causal_reasoning.jsonl").open("a") as f:
+        f.write('{"question": "one more"}\n')  # e.g. another dataset revision
+    with pytest.raises(ConfigError, match=r"causal_reasoning\.jsonl: SHA-256 [0-9a-f]{12}"):
         T.convert(_cfg(tmp_path))
     assert not (tmp_path / "splits").exists()  # nothing written
+
+
+def test_a_missing_perception_file_is_an_error(tmp_path, monkeypatch):
+    root = tmp_path / "raw" / "tsrbench"
+    _write_raw(root, monkeypatch)
+    monkeypatch.setattr(T, "load_token_counter", lambda _dir: len)
+    (root / "perception" / "perception.jsonl").unlink()
+    with pytest.raises(ConfigError, match=r"perception\.jsonl not found"):
+        T.convert(_cfg(tmp_path))  # the 700-item exclusion would vanish from the counts
+    with pytest.raises(ConfigError, match=r"perception\.jsonl not found"):
+        T.load_raw(root)  # also on its own, without the hash check
+    assert not (tmp_path / "splits").exists()
 
 
 def test_convert_needs_the_files_and_the_tokenizer(tmp_path, monkeypatch):
