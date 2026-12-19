@@ -4,6 +4,8 @@
 
 *Update 10 Dec (review of PR #52):* the 4 TimeSeriesExam tasks are now **dropped**, not reported separately (condition 2); source = `umd-zhou-lab/TSRBench` at revision `de20bef` (downloaded 7 Dec, never committed). Counts per task and token lengths follow in P2-07 (`notes/parsa/p2-07-tsrbench-counts.md`).
 
+*Update 14 Dec (review of PR #52, Erfaneh):* the published reference now excludes the dropped tasks (33.3 / 30.4 over 11 tasks, unweighted; see the table), and the sample design uses the real P2-07 numbers (350 questions, 39 per task, ±15 points).
+
 Sources: TSRBench paper v2 (arXiv 2601.18744, ICML 2026, Table 2 and Table 6), website https://tsrbench.github.io/, code https://github.com/tianyi-lab/TSRBench (read, not run), dataset https://huggingface.co/datasets/umd-zhou-lab/TSRBench, revision `de20bef327be628cb79fc8f93965ba904470f3fc`. This note was written before the download; question counts per task and token lengths are measured in P2-07.
 
 ## Checklist (from the issue)
@@ -16,7 +18,7 @@ Sources: TSRBench paper v2 (arXiv 2601.18744, ICML 2026, Table 2 and Table 6), w
 | Text-only questions | All 4,125. Each question is a JSON line with `question` (with `<ts><ts/>` placeholders), `timeseries` (list of series), `name_of_series`, `choices`, `answer`, `domain`; Perception questions also have `category`. Abductive Reasoning uses a different field (`multiple_choice_question`) → the converter must handle it |
 | Categories | 4 dimensions, 15 tasks: Perception (PR, NU, AD, CA), Reasoning (ER, CD, AR, TR, NR, DR, IR), Prediction (TSF, EP), Decision (QualDM, QuantDM); 14 domains (README says 13); 58.1 % of samples multivariate |
 | Usable questions | 4,125 in total; per-task counts not in the paper text (only in a figure) → count in P2-07 |
-| TimeOmni-1 already reported? | **Yes**, zero-shot, text input (Table 2): TimeOmni-1-7B **36.7**, Qwen2.5-7B **33.7** overall → zero-shot is not new (pipeline check only) |
+| TimeOmni-1 already reported? | **Yes**, zero-shot, text input (Table 2): TimeOmni-1-7B **36.7**, Qwen2.5-7B **33.7** overall (all 15 tasks, weighted by question count). Without the 4 dropped TimeSeriesExam tasks: **33.3 / 30.4** (11 tasks, unweighted) → zero-shot is not new (pipeline check only) |
 
 ## Published per-task numbers (TSRBench Table 2, text input)
 
@@ -37,9 +39,12 @@ Sources: TSRBench paper v2 (arXiv 2601.18744, ICML 2026, Table 2 and Table 6), w
 | EP Event Prediction | TimeCAP | 49.4 | 37.5 | +11.9 |
 | QualDM Qualitative Decision | ECG-QA, PTB-XL | 34.0 | 31.0 | +3.0 |
 | QuantDM Quantitative Decision | synthetic | 30.3 | 25.7 | +4.6 |
-| **Overall** | | **36.7** | **33.7** | **+3.0** |
+| **Overall, 15 tasks (paper)** | | **36.7** | **33.7** | **+3.0** |
+| **Mean of the 11 kept tasks** (no TimeSeriesExam, unweighted) | | **33.3** | **30.4** | **+2.9** |
 
 Unweighted mean gap: +6.0 on the 4 TimeSeriesExam tasks, +2.9 on the other 11. TimeOmni is below Qwen on TR, NR, DR, TSF.
+
+The paper's overall is the mean over all questions, so large tasks count more: with the per-task counts measured in P2-07 it gives 36.65 / 33.67, while the plain mean of the 15 task scores is 39.2 / 35.5. Our sample has the same number of questions per task, so our accuracy is a plain mean of task scores → we compare it with **unweighted** references: 33.3 / 30.4 for the 11 kept tasks (weighted: 33.0 / 30.4), and **31.5 / 27.4** for the 7 tasks in our average (P2-07: without abductive and ECG, which don't fit, causal, on its own line, and forecasting, where the official script fails).
 
 ## What is new for us
 
@@ -52,13 +57,13 @@ Unweighted mean gap: +6.0 on the 4 TimeSeriesExam tasks, +2.9 on the other 11. T
 
 1. **Length check before sampling (P2-07).** After download: count questions per task and measure tokens per question (Qwen tokenizer). Some sources may be very long (e.g. a 12-lead ECG at 100 Hz for 10 s ≈ 12,000 values ≈ 48k tokens, more than Qwen2.5-7B's 32,768 context). Fix MAX_MODEL_LEN and an exclusion rule **before** drawing the sample; report how many questions were excluded per task. Colab L4 check: ~7 GB left for the KV cache after the bf16 weights ≈ 135k tokens at once, so one long prompt fits but batches get small. Few-shot multiplies prompt length by ~4 → pick the 3 shortest solved examples per task (outside the test sample); if a task still does not fit, no few-shot for that task, and say so.
 2. **Overlap.** **Drop** the 4 TimeSeriesExam tasks (PR, NU, AD, CA = all 700 Perception questions) with the reason `timeseriesexam_overlap` and a count (team rule: TimeOmni Appendix K already covers TimeSeriesExam). Published means over the other 11 tasks: TimeOmni 33.3 vs Qwen 30.4 (unweighted, from the table above). Flag **CD**: the paper's CD example uses **East German** rivers, the same region as TimeOmni's Task 2 training data; the format is different (5 sensors, daily, graph options, 4 options vs TimeOmni's 2 series, 12-hourly, 3 options), and the published gap is only +3.0. Report CD separately with this note.
-3. **Zero-shot is a loose pipeline check, not an exact one.** TSRBench's open-source pipeline asks for a JSON answer (`{"reasoning", "answer"}`) with structured output, sets no temperature and no max tokens (`temperature=0.0` is commented out), skips unparseable answers (valid-only accuracy), and its run script lists neither TimeOmni-1 nor Qwen2.5 (only Qwen3-8B); Table 2 says "Qwen2.5-7B", not "-Instruct". We use TimeOmni's own `<think>/<answer>` format. So: compare our **valid-only** accuracy with 36.7 / 33.7 and the per-task pattern; a gap of a few points is expected; a big gap (> ~8 points overall) → inspect the conversion first.
+3. **Zero-shot is a loose pipeline check, not an exact one.** TSRBench's open-source pipeline asks for a JSON answer (`{"reasoning", "answer"}`) with structured output, sets no temperature and no max tokens (`temperature=0.0` is commented out), skips unparseable answers (valid-only accuracy), and its run script lists neither TimeOmni-1 nor Qwen2.5 (only Qwen3-8B); Table 2 says "Qwen2.5-7B", not "-Instruct". We use TimeOmni's own `<think>/<answer>` format. So: compare our **valid-only** accuracy with the published numbers of the same tasks (7-task unweighted mean 31.5 / 27.4, above) and the per-task pattern; a gap of a few points is expected; a big gap (> ~8 points overall) → inspect the conversion first.
 4. **License not stated.** Academic, evaluation-only use; never commit TSRBench data (our `notes/` rules already block data files); cite the paper; mention the missing license in the report. Optional: ask the authors (GitHub issue) or Ali.
 
 ## Sample design (input for P2-07)
 
-- ~300–400 questions, fixed seed, stratified by task (as in the issue) → ~20–25 per task.
-- With ~25 questions per task the 95 % margin is about ±19 points (at 35 % accuracy), so **no per-task conclusions**. Conclusions at group level instead (≈ ±7–9 points with 100–200 questions per group): "text carries task information" vs "text is only instructions" (tests the TimeOmni paper's Appendix K claim).
+- Real P2-07 sample (seed 42): **350 questions, 39 per task over 9 tasks** (38 for forecasting); abductive and ECG (qualitative decision) are fully `too_long`.
+- With 39 questions per task the 95 % margin is about ±15 points (at 35 % accuracy), so **no per-task conclusions**. Conclusions at group level instead (≈ ±7–9 points with 100–200 questions per group): "text carries task information" vs "text is only instructions" (tests the TimeOmni paper's Appendix K claim).
 - Random baseline = mean of 1/K over the sample (K = 2 to 6), not 25 %.
 
 ## One-line hypotheses
