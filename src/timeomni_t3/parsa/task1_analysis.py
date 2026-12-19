@@ -32,7 +32,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -45,8 +45,10 @@ from timeomni_t3.parsa.testset_analysis import (
     PAPER_ACC,
     PAPER_TEST_COUNTS,
     Item,
+    TokenCounter,
     length_options,
     length_rule,
+    prompt_text,
 )
 from timeomni_t3.shared import stats
 from timeomni_t3.shared.problem_parser import parse_problem
@@ -470,14 +472,19 @@ def domain_headers(models: Sequence[str]) -> list[str]:
     ]
 
 
-def domain_cells(run: Run | None, domain: str | None) -> list[str]:
-    """valid, accuracy ± SE and success rate of one run on one domain (None: all domains)."""
+def group_cells(run: Run | None, keep: Callable[[Answer], bool]) -> list[str]:
+    """valid, accuracy ± SE and success rate of one run on the answers ``keep`` selects."""
     if run is None:
         return [NONE] * 3
-    s = summarise(a.cls for a in run.answers if domain is None or a.question.domain == domain)
+    s = summarise(a.cls for a in run.answers if keep(a))
     acc, se = s["acc_valid"], std_error(s["acc_valid"], s["valid"])
     both = NONE if acc is None or se is None else f"{acc:.1f} ± {se:.1f}"
     return [str(s["valid"]), both, _num(s["success_rate"])]
+
+
+def domain_cells(run: Run | None, domain: str | None) -> list[str]:
+    """:func:`group_cells` for one domain (None: all domains)."""
+    return group_cells(run, lambda a: domain is None or a.question.domain == domain)
 
 
 def section_domains(
@@ -509,4 +516,91 @@ def section_domains(
         + "\n\nDescriptive only: some domains are small (SE = binomial standard error of the "
         "accuracy on valid answers). *with a length option*: share of the questions where at "
         f"least one option states the series length (table 2). The {ALL} rows repeat table 1.\n"
+    )
+
+
+# ---------------------------------------------------------------- table 4: prompt length
+
+UPSTREAM_DEFAULT_LEN = 4096
+"""Upstream's default ``max_model_len``: prompt and answer together."""
+BANDS = ("≤ 2,048", "2,049–4,096", "> 4,096")
+
+
+def prompt_band(tokens: int) -> str:
+    """≤ 2,048: room for a full 2,048-token answer even at 4,096; > 4,096: can't run at 4,096."""
+    if tokens <= UPSTREAM_DEFAULT_LEN // 2:
+        return BANDS[0]
+    return BANDS[1] if tokens <= UPSTREAM_DEFAULT_LEN else BANDS[2]
+
+
+def prompt_tokens(items: Iterable[Item], count: TokenCounter) -> dict[tuple[str, str], int]:
+    """Prompt tokens per (split, question id): system + user in the chat template, as P2-01
+    counts. The split is part of the key: the official files reuse every ID id in OOD."""
+    return {(i.split, i.question.question_id): count(prompt_text(i.question)) for i in items}
+
+
+def _in_band(
+    tokens: Mapping[tuple[str, str], int], split: str, band: str
+) -> Callable[[Answer], bool]:
+    def keep(a: Answer) -> bool:
+        return prompt_band(tokens[split, a.question.question_id]) == band
+
+    return keep
+
+
+def band_headers(models: Sequence[str]) -> list[str]:
+    return [*domain_headers(models)[:1], "prompt tokens", *domain_headers(models)[2:]]
+
+
+def section_prompt_length(
+    items: Mapping[str, Sequence[Item]],
+    runs: Mapping[tuple[str, str], Run | None],
+    cfg: ExperimentConfig,
+    tokens: Mapping[tuple[str, str], int] | None,
+) -> str:
+    """Table 4: scores by prompt length (4a) and the success rate possible at 4,096 (4b)."""
+    head = "## 4. Prompt length\n\n"
+    if tokens is None:
+        return head + "Skipped: no tokenizer found (see the module docstring).\n"
+    rows, bound = [], []
+    for split in cfg.data.splits:
+        for band in BANDS:
+            group = [
+                i
+                for i in items[split]
+                if prompt_band(tokens[split, i.question.question_id]) == band
+            ]
+            hits = [h for i in group if (h := length_options(i)) is not None]
+            in_band = _in_band(tokens, split, band)
+            model_cells = [
+                c for m in cfg.model.names for c in group_cells(runs.get((m, split)), in_band)
+            ]
+            cells = [split, band, str(len(group)), _count(sum(map(bool, hits)), len(hits))]
+            rows.append([cell(c) for c in [*cells, *model_cells]])
+        n = len(items[split])
+        too_long = sum(
+            tokens[split, i.question.question_id] > UPSTREAM_DEFAULT_LEN for i in items[split]
+        )
+        papers = [_num(paper(m, split)[1]) for m in cfg.model.names]
+        bound.append([split, str(n), str(too_long), _num(_pct(n - too_long, n)), *papers])
+    bound_headers = [
+        "split",
+        "n",
+        f"prompts > {UPSTREAM_DEFAULT_LEN:,}",
+        f"max success rate at {UPSTREAM_DEFAULT_LEN:,}",
+        *(f"paper SR: {m}" for m in cfg.model.names),
+    ]
+    return (
+        head
+        + f"Prompt = system + user message in the Qwen2.5 chat template (as in P2-01). Our runs "
+        f"use `max_model_len` {cfg.inference.max_model_len:,}; upstream's default is "
+        f"{UPSTREAM_DEFAULT_LEN:,} for prompt and answer together.\n\n"
+        "### 4a. Scores by prompt length\n\n"
+        + _md_table(band_headers(cfg.model.names), rows)
+        + "\n\n≤ 2,048: room for a 2,048-token answer (the training cap) even at 4,096; "
+        "> 4,096: the prompt alone exceeds 4,096 and could not run there.\n\n"
+        f"### 4b. Success rate possible at {UPSTREAM_DEFAULT_LEN:,}\n\n"
+        + _md_table(bound_headers, bound)
+        + f"\n\nA prompt over {UPSTREAM_DEFAULT_LEN:,} tokens can't get an answer at that limit, "
+        "so a paper success rate above the maximum means the paper used a larger limit.\n"
     )

@@ -637,3 +637,88 @@ def test_domain_cells_with_no_valid_answer():
     assert t1.domain_cells(run, "X") == ["0", "–", "0.0"]
     assert t1.domain_cells(run, None) == ["0", "–", "0.0"]  # None: every domain
     assert t1.domain_cells(None, "X") == ["–", "–", "–"]
+
+
+# ---------------------------------------- 7. table 4: prompt length
+
+
+@pytest.mark.parametrize(
+    ("tokens", "band"),
+    [
+        (1, "≤ 2,048"),
+        (2048, "≤ 2,048"),
+        (2049, "2,049–4,096"),
+        (4096, "2,049–4,096"),
+        (4097, "> 4,096"),
+    ],
+)
+def test_prompt_band_edges(tokens, band):
+    assert t1.prompt_band(tokens) == band
+
+
+def test_prompt_tokens_count_the_chat_prompt():
+    qs = [_scenario_q(0, "C", WITH), _scenario_q(1, "B", WITHOUT)]
+    tokens = t1.prompt_tokens([t1.parsed(q, "id") for q in qs], len)  # 1 "token" per character
+    assert tokens == {("id", q.question_id): len(t1.prompt_text(q)) for q in qs}
+
+
+def test_prompt_tokens_keep_the_splits_apart():
+    """The real files reuse every ID question id in OOD (200 of 200), with other questions."""
+    short, long = _scenario_q(0, "C", WITH), _scenario_q(0, "C", WITH * 50)
+    assert short.question_id == long.question_id
+    tokens = t1.prompt_tokens([t1.parsed(short, "id"), t1.parsed(long, "ood")], len)
+    assert tokens == {
+        ("id", short.question_id): len(t1.prompt_text(short)),
+        ("ood", long.question_id): len(t1.prompt_text(long)),
+    }
+
+
+def test_prompt_length_tables(ws):
+    qs = [
+        _scenario_q(0, "C", WITH),  # 1,000 tokens
+        _scenario_q(1, "A", WITH),  # 3,000
+        _scenario_q(2, "C", WITHOUT),  # 5,000: would not run at 4,096
+        _scenario_q(3, "B", WITHOUT),  # 4,000
+    ]
+    tokens = dict(zip((("id", q.question_id) for q in qs), (1000, 3000, 5000, 4000), strict=True))
+    tokens["ood", qs[0].question_id] = 5000  # same id as an ID question, other count
+    outputs = ["<answer>C</answer>", "<answer>C</answer>", "", "<answer>B</answer>"]
+    answers = tuple(_answer(q, o) for q, o in zip(qs, outputs, strict=True))
+    run = t1.Run("timeomni-1-7b", "id", _fake_run(["correct"]).settings, answers, 0)
+    items = {"id": [t1.parsed(q, "id") for q in qs], "ood": [t1.parsed(qs[0], "ood")]}
+    ood_run = t1.Run(
+        "timeomni-1-7b", "ood", run.settings, (_answer(qs[0], "<answer>C</answer>"),), 0
+    )
+    runs = {("timeomni-1-7b", "id"): run, ("timeomni-1-7b", "ood"): ood_run}
+    text = t1.section_prompt_length(items, runs, ws, tokens)
+    assert text.startswith("## 4. Prompt length\n")
+    part_a, part_b = text.split("### 4b.")
+    headers = t1.band_headers(ws.model.names)
+    rows = [
+        dict(zip(headers, [c.strip() for c in line.strip("|").split(" | ")], strict=True))
+        for line in part_a.splitlines()
+        if line.startswith(("| id |", "| ood |"))
+    ]
+    assert [(r["split"], r["prompt tokens"]) for r in rows] == [
+        (s, b) for s in ("id", "ood") for b in t1.BANDS
+    ]
+    got = {r["prompt tokens"]: [r[h] for h in headers[2:7]] for r in rows if r["split"] == "id"}
+    assert got == {
+        "≤ 2,048": ["1", "1 (100.0 %)", "1", "100.0 ± 0.0", "100.0"],
+        "2,049–4,096": ["2", "1 (50.0 %)", "2", "50.0 ± 35.4", "100.0"],
+        "> 4,096": ["1", "0 (0.0 %)", "0", "–", "0.0"],
+    }
+    ood_long = next(r for r in rows if r["split"] == "ood" and r["prompt tokens"] == "> 4,096")
+    assert [ood_long[h] for h in headers[2:7]] == ["1", "1 (100.0 %)", "1", "100.0 ± 0.0", "100.0"]
+    bound = [line for line in part_b.splitlines() if line.startswith(("| id |", "| ood |"))]
+    assert bound == [
+        "| id | 4 | 1 | 75.0 | 97.5 | 100.0 |",  # 3 of 4 could run
+        "| ood | 1 | 1 | 0.0 | 98.3 | 100.0 |",
+    ]
+
+
+def test_prompt_length_needs_a_tokenizer(ws):
+    text = t1.section_prompt_length({"id": [], "ood": []}, {}, ws, None)
+    assert text.startswith("## 4. Prompt length\n") and "Skipped: no tokenizer" in text
+    empty = t1.section_prompt_length({"id": [], "ood": []}, {}, ws, {})  # counted, no questions
+    assert "### 4a." in empty and "| id | 0 | 0 | – | 97.5 | 100.0 |" in empty
