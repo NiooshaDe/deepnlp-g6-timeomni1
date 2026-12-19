@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import math
 import re
+import statistics
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -603,4 +604,147 @@ def section_prompt_length(
         + _md_table(bound_headers, bound)
         + f"\n\nA prompt over {UPSTREAM_DEFAULT_LEN:,} tokens can't get an answer at that limit, "
         "so a paper success rate above the maximum means the paper used a larger limit.\n"
+    )
+
+
+# ---------------------------------------------------------------- table 5: answer format, length
+
+LETTERS = ("A", "B", "C", "D")
+"""Every official Task 1 question has exactly these 4 options (checked on both files, 19 Dec)."""
+RUNAWAY = 4096
+"""Answers this long or longer count as runaway, as in the run sheet (#60)."""
+OUTCOMES = ("correct", "incorrect", "empty", "no answer tag", "tag, no letter", "missing")
+OUTCOME_HEADERS = (
+    "model",
+    "split",
+    "status",
+    "n",
+    *OUTCOMES,
+    "valid, not a letter A–D",
+)
+LETTER_HEADERS = (
+    "model",
+    "split",
+    "status",
+    *(f"{x} pred / gold" for x in LETTERS),
+    "other pred",
+)
+LENGTH_HEADERS = (
+    "model",
+    "split",
+    "status",
+    "answered",
+    "mean tokens",
+    "median",
+    "max",
+    f"≥ {RUNAWAY:,}",
+    "of them valid",
+    "of them correct",
+)
+
+
+def outcome(a: Answer) -> str:
+    """One of :data:`OUTCOMES`: the answer class, with "no letter" split by its reason."""
+    if a.cls == "invalid_empty":
+        return "empty"
+    if a.cls == "invalid_unextracted":
+        assert a.item is not None
+        return "tag, no letter" if _ANSWER.search(a.item.pred_rat) else "no answer tag"
+    return a.cls
+
+
+def _open_row(headers: Sequence[str], model: str, split: str) -> list[str]:
+    row = dict.fromkeys(headers, NONE)
+    row.update(model=model, split=split, status="open (not scored yet)")
+    return [cell(row[h]) for h in headers]
+
+
+def outcome_row(model: str, split: str, run: Run | None) -> list[str]:
+    if run is None:
+        return _open_row(OUTCOME_HEADERS, model, split)
+    c = Counter(outcome(a) for a in run.answers)
+    odd = sum(a.cls in VALID and a.letter not in LETTERS for a in run.answers)
+    cells = [model, split, "scored", str(len(run.answers)), *(str(c[o]) for o in OUTCOMES)]
+    return [cell(x) for x in [*cells, str(odd)]]
+
+
+def letter_row(model: str, split: str, run: Run | None) -> list[str]:
+    """Predicted letter (valid answers) / gold letter (every question), per letter."""
+    if run is None:
+        return _open_row(LETTER_HEADERS, model, split)
+    pred = Counter(a.letter for a in run.answers if a.cls in VALID)
+    gold = Counter(a.question.response.strip().upper() for a in run.answers)
+    other = sum(n for x, n in pred.items() if x not in LETTERS)
+    cells = [model, split, "scored", *(f"{pred[x]} / {gold[x]}" for x in LETTERS), str(other)]
+    return [cell(x) for x in cells]
+
+
+def answer_tokens(
+    runs: Mapping[tuple[str, str], Run | None], count: TokenCounter
+) -> dict[tuple[str, str, str], int]:
+    """Answer tokens per (model, split, question id), counted from ``pred_rat`` as in #60."""
+    return {
+        (model, split, a.question.question_id): count(a.item.pred_rat)
+        for (model, split), run in runs.items()
+        if run is not None
+        for a in run.answers
+        if a.item is not None
+    }
+
+
+def length_row(
+    model: str, split: str, run: Run | None, tokens: Mapping[tuple[str, str, str], int]
+) -> list[str]:
+    if run is None:
+        return _open_row(LENGTH_HEADERS, model, split)
+    pairs = [
+        (a, tokens[model, split, a.question.question_id]) for a in run.answers if a.item is not None
+    ]
+    n = [t for _, t in pairs]
+    long = [a for a, t in pairs if t >= RUNAWAY]
+    cells = [
+        model,
+        split,
+        "scored",
+        str(len(n)),
+        _num(statistics.fmean(n) if n else None, ".0f"),
+        _num(statistics.median(n) if n else None, ".0f"),
+        str(max(n)) if n else NONE,
+        str(len(long)),
+        str(sum(a.cls in VALID for a in long)),
+        str(sum(a.cls == "correct" for a in long)),
+    ]
+    return [cell(x) for x in cells]
+
+
+def section_answers(
+    runs: Mapping[tuple[str, str], Run | None],
+    cfg: ExperimentConfig,
+    tokens: Mapping[tuple[str, str, str], int] | None,
+) -> str:
+    """Table 5: how the answers end (5a), which letters (5b) and how long they are (5c)."""
+    keys = [(m, s) for m in cfg.model.names for s in cfg.data.splits]
+    outcomes = [outcome_row(m, s, runs.get((m, s))) for m, s in keys]
+    letters = [letter_row(m, s, runs.get((m, s))) for m, s in keys]
+    if tokens is None:
+        lengths = "Skipped: no tokenizer found (see the module docstring)."
+    else:
+        lengths = _md_table(
+            LENGTH_HEADERS, [length_row(m, s, runs.get((m, s)), tokens) for m, s in keys]
+        ) + (
+            f"\n\nAnswer tokens are counted from `pred_rat` with the Qwen2.5 tokenizer, as in the "
+            f"run sheet (#60); ≥ {RUNAWAY:,} is its runaway count (there: all tasks, here: Task 1)."
+        )
+    return (
+        "## 5. Answer format and length\n\n"
+        "### 5a. How the answers end\n\n"
+        + _md_table(OUTCOME_HEADERS, outcomes)
+        + '\n\n*empty*: `""` or `"null"`, never scored; *no answer tag*: no '
+        "`<answer>…</answer>`; *tag, no letter*: nothing left after upstream's cleaning. "
+        '*valid, not a letter A–D* (e.g. "OPTION B") counts as valid but can never be '
+        "correct.\n\n"
+        "### 5b. Letters\n\n"
+        + _md_table(LETTER_HEADERS, letters)
+        + "\n\nPredicted: valid answers only; gold: every question.\n\n"
+        "### 5c. Answer length\n\n" + lengths + "\n"
     )

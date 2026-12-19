@@ -722,3 +722,116 @@ def test_prompt_length_needs_a_tokenizer(ws):
     assert text.startswith("## 4. Prompt length\n") and "Skipped: no tokenizer" in text
     empty = t1.section_prompt_length({"id": [], "ood": []}, {}, ws, {})  # counted, no questions
     assert "### 4a." in empty and "| id | 0 | 0 | – | 97.5 | 100.0 |" in empty
+
+
+# ---------------------------------------- 8. table 5: answer format and length
+
+FORMAT_CASES = [
+    ("<answer>B</answer>", "B", "correct"),
+    ("<answer>C</answer>", "B", "incorrect"),
+    ("", "B", "empty"),
+    ("null", "B", "empty"),
+    ("the answer is B", "B", "no answer tag"),
+    ("<answer>.</answer>", "B", "tag, no letter"),
+    ("<answer>Option B</answer>", "B", "incorrect"),  # valid, never right
+]
+
+
+@pytest.mark.parametrize(("pred_rat", "gold", "outcome"), FORMAT_CASES)
+def test_outcome_names_each_kind_of_answer(pred_rat, gold, outcome):
+    assert t1.outcome(_answer(_question(0, gold), pred_rat)) == outcome
+
+
+def test_outcome_of_a_missing_answer():
+    assert t1.outcome(t1.Answer(_question(0), None, "missing")) == "missing"
+
+
+def _format_run(split: str = "id") -> t1.Run:
+    """7 answers: one of each case above, plus a missing one (gold B unless stated)."""
+    answers = [_answer(_question(i, g), p) for i, (p, g, _) in enumerate(FORMAT_CASES)]
+    answers.append(t1.Answer(_question(7, "D"), None, "missing"))
+    return t1.Run("timeomni-1-7b", split, _fake_run(["correct"]).settings, tuple(answers), 0)
+
+
+def test_outcome_cells_count_every_answer_once():
+    row = _cells(t1.OUTCOME_HEADERS, t1.outcome_row("timeomni-1-7b", "id", _format_run()))
+    assert row == {
+        "model": "timeomni-1-7b",
+        "split": "id",
+        "status": "scored",
+        "n": "8",
+        "correct": "1",
+        "incorrect": "2",
+        "empty": "2",
+        "no answer tag": "1",
+        "tag, no letter": "1",
+        "missing": "1",
+        "valid, not a letter A–D": "1",
+    }
+    total = sum(int(row[h]) for h in ("correct", "incorrect", "empty", "no answer tag"))
+    assert total + int(row["tag, no letter"]) + int(row["missing"]) == int(row["n"])
+
+
+def test_letter_cells_predicted_and_gold():
+    row = _cells(t1.LETTER_HEADERS, t1.letter_row("timeomni-1-7b", "id", _format_run()))
+    # predicted (valid only): B, C, OPTION B; gold: B × 7, D × 1
+    assert [row[h] for h in t1.LETTER_HEADERS[3:]] == [
+        "0 / 0",
+        "1 / 7",
+        "1 / 0",
+        "0 / 1",
+        "1",
+    ]
+    assert t1.LETTER_HEADERS[3:] == (
+        "A pred / gold",
+        "B pred / gold",
+        "C pred / gold",
+        "D pred / gold",
+        "other pred",
+    )
+
+
+def test_answer_length_cells():
+    run = _format_run()
+    # answer tokens per question id; the missing answer has none
+    lengths = {0: 10, 1: 5000, 2: 0, 3: 1, 4: 4096, 5: 30, 6: 20}
+    tokens = {("timeomni-1-7b", "id", f"{i}_{t1.TASK}_test"): n for i, n in lengths.items()}
+    row = _cells(t1.LENGTH_HEADERS, t1.length_row("timeomni-1-7b", "id", run, tokens))
+    assert [row[h] for h in t1.LENGTH_HEADERS[3:]] == [
+        "7",  # answers with text (the missing one has none)
+        "1308",  # mean of 10, 5000, 0, 1, 4096, 30, 20 = 9157 / 7
+        "20",
+        "5000",
+        "2",  # ≥ 4,096: 5000 (incorrect, valid) and 4096 (no tag)
+        "1",
+        "0",
+    ]
+
+
+def test_answer_tokens_are_keyed_by_model_split_and_id():
+    run = _format_run()
+    tokens = t1.answer_tokens(
+        {("timeomni-1-7b", "id"): run, ("qwen2.5-7b-instruct", "id"): None}, len
+    )
+    assert len(tokens) == 7  # 7 answers with text, the missing one is left out
+    assert tokens["timeomni-1-7b", "id", f"0_{t1.TASK}_test"] == len("<answer>B</answer>")
+
+
+def test_answer_format_section(ws):
+    runs = {("timeomni-1-7b", "id"): _format_run()}
+    text = t1.section_answers(runs, ws, None)
+    assert text.startswith("## 5. Answer format and length\n")
+    assert text.index("### 5a.") < text.index("### 5b.") < text.index("### 5c.")
+    assert "Skipped: no tokenizer" in text.split("### 5c.")[1]
+    open_rows = [
+        line for line in text.splitlines() if line.startswith("| qwen2.5-7b-instruct | ood |")
+    ]
+    assert len(open_rows) == 2 and all("open (not scored yet)" in r for r in open_rows)
+    tokens = t1.answer_tokens(runs, len)
+    with_len = t1.section_answers(runs, ws, tokens)
+    assert "Skipped" not in with_len and "| timeomni-1-7b | id | scored | 7 |" in with_len
+    counted_none = t1.section_answers({}, ws, {})  # a tokenizer, but no scored run yet
+    assert (
+        "Skipped" not in counted_none
+        and "| timeomni-1-7b | id | open (not scored yet) |" in (counted_none.split("### 5c.")[1])
+    )
