@@ -144,9 +144,26 @@ def test_format_series_decimals_integers_and_no_exponent():
 
 def test_protect_text_lists():
     assert T.protect_text_lists("range [-20, 20], ok") == "range from -20 to 20, ok"
+    real = "Acceleration values lie in the range [-20, 20], where 10 corresponds to 1g"
+    assert T.protect_text_lists(real) == real.replace("[-20, 20]", "from -20 to 20")
+    assert T.protect_text_lists("Range  [0.5, 1.5]") == "Range  from 0.5 to 1.5"
     assert T.protect_text_lists("as [x1, y1, z1]") == "as [x1, y1, z1]"
-    with pytest.raises(ValueError, match="number list"):
-        T.protect_text_lists("values [1, 2, 3]")
+    assert T.protect_text_lists("at [2021-04-01 03:45:00]") == "at [2021-04-01 03:45:00]"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "values [1, 2, 3]",  # not two numbers
+        "range [1, 2, 3]",  # not two numbers, even after "range"
+        "steps [3, 7] are shown",  # two numbers, but not a range: never rewritten silently
+        "arrange [3, 7]",  # "range" must be a whole word
+        "the range is [3, 7]",  # "range" must come right before the list
+    ],
+)
+def test_protect_text_lists_refuses_other_number_lists(text):
+    with pytest.raises(ValueError, match="number list in the question text"):
+        T.protect_text_lists(text)
 
 
 # ---------------------------------------------------------------- rendering

@@ -163,6 +163,7 @@ step in all 720 items; alphabetical order Close, High, Low, Open)."""
 
 _NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 _TEXT_LIST = re.compile(r"\[([^\[\]]*)\]")
+_RANGE_BEFORE = re.compile(r"\brange\s+\Z", re.IGNORECASE)
 _LETTER_PREFIX = re.compile(r"^([A-Z])\)\s*")
 
 TokenCounter = Callable[[str], int]
@@ -214,14 +215,16 @@ def format_text_series(values: Sequence[Any]) -> str:
 
 
 def protect_text_lists(text: str) -> str:
-    """Rewrite a number list *inside the question text* so the parser does not take it for a
-    series: ``[-20, 20]`` → ``from -20 to 20`` (150 etiological questions have this range)."""
+    """Rewrite a range *inside the question text* so the parser does not take it for a series:
+    ``range [-20, 20]`` → ``range from -20 to 20``. Any other number list is an error, never a
+    silent rewrite; lists with text (formulas, time stamps) stay. Scan of all 3,425 kept items
+    (19 Dec): 560 have a list, the only number list is ``range [-20, 20]`` (150 etiological)."""
 
     def repl(m: re.Match[str]) -> str:
         items = [x.strip() for x in m.group(1).split(",")]
         if not all(_NUMBER.fullmatch(x) for x in items):
             return m.group(0)
-        if len(items) != 2:
+        if len(items) != 2 or not _RANGE_BEFORE.search(text, 0, m.start()):
             raise ValueError(f"number list in the question text: {m.group(0)!r}")
         return f"from {items[0]} to {items[1]}"
 
