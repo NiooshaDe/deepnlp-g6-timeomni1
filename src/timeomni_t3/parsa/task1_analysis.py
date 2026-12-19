@@ -30,6 +30,7 @@ Every answer falls in exactly one class: ``correct``, ``incorrect`` (valid, wron
 from __future__ import annotations
 
 import math
+import random
 import re
 import statistics
 from collections import Counter
@@ -747,4 +748,76 @@ def section_answers(
         + _md_table(LETTER_HEADERS, letters)
         + "\n\nPredicted: valid answers only; gold: every question.\n\n"
         "### 5c. Answer length\n\n" + lengths + "\n"
+    )
+
+
+# ---------------------------------------------------------------- table 6: wrong answers to read
+
+READ_PER_RUN = 15
+READ_HEADERS = (
+    "model",
+    "split",
+    "question id",
+    "domain",
+    "gold",
+    "predicted",
+    "length options",
+    "picked a length option",
+    "option spans several lines",
+)
+
+
+def multi_line_options(item: Item) -> list[str]:
+    """Letters of options whose text runs over several lines (11 real OOD questions, 0 ID)."""
+    return [k for k, v in item.parsed.options.items() if "\n" in v.strip()]
+
+
+def wrong_sample(run: Run, k: int, seed: int) -> list[Answer]:
+    """Up to ``k`` wrong answers (incorrect or invalid; missing ones have nothing to read),
+    drawn with ``seed``, the model and the split; returned in question-file order."""
+    pool = [a for a in run.answers if a.cls not in ("correct", "missing")]
+    if k >= len(pool):
+        return pool
+    rng = random.Random(f"{seed}/{run.model}/{run.split}")
+    return [pool[i] for i in sorted(rng.sample(range(len(pool)), k))]
+
+
+def read_row(model: str, split: str, a: Answer) -> list[str]:
+    item = parsed(a.question, split)
+    hits = length_options(item)
+    valid = a.cls in VALID
+    picked = NONE if not valid or not hits else ("yes" if a.letter in hits else "no")
+    cells = [
+        model,
+        split,
+        a.question.question_id,
+        a.question.domain,
+        a.question.response.strip().upper(),
+        str(a.letter) if valid else f"({outcome(a)})",
+        NONE if hits is None else (", ".join(hits) or "none"),
+        picked,
+        ", ".join(multi_line_options(item)) or NONE,
+    ]
+    return [cell(c) for c in cells]
+
+
+def section_wrong(runs: Mapping[tuple[str, str], Run | None], cfg: ExperimentConfig) -> str:
+    """Table 6: the wrong answers to read by hand for the error types (ids only)."""
+    seed = cfg.experiment.seed
+    rows = []
+    for m in cfg.model.names:
+        for s in cfg.data.splits:
+            run = runs.get((m, s))
+            if run is None:
+                rows.append([m, s, "open (not scored yet)", *[NONE] * (len(READ_HEADERS) - 3)])
+            else:
+                rows.extend(read_row(m, s, a) for a in wrong_sample(run, READ_PER_RUN, seed))
+    return (
+        "## 6. Wrong answers to read\n\n"
+        + _md_table(READ_HEADERS, rows)
+        + f"\n\nUp to {READ_PER_RUN} wrong answers per run (incorrect or invalid; missing ones "
+        f"have nothing to read), drawn with seed {seed} plus the model and split, listed in "
+        "question-file order. Ids and letters only: read the question and the answer in the run "
+        "folder. *option spans several lines*: e.g. a data-generator description with code, "
+        "which can state the length.\n"
     )
