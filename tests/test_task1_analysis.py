@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -312,3 +313,120 @@ def test_disagreements_with_the_reward_are_counted(ws):
     _write_run(run_path(ws, "id", "timeomni-1-7b"), items, model="timeomni-1-7b", split="id")
     run = t1.load_run(ws, "id", "timeomni-1-7b")
     assert run is not None and run.disagreements == 1
+
+
+# ---------------------------------------- 4. table 1: scores vs paper
+
+README = Path("third_party/TimeOmni-1/README.md")
+
+
+def _row(table: str, model: str, split: str) -> list[str]:
+    """The cells of one data row of a Markdown table."""
+    rows = [line for line in table.splitlines() if line.startswith(f"| {model} | {split} |")]
+    assert len(rows) == 1, table
+    return [c.strip() for c in rows[0].strip("|").split(" | ")]
+
+
+def _fake_run(classes: list[str], *, split: str = "id", disagreements: int = 0) -> t1.Run:
+    """A Run built in memory: only the answer classes and run.json matter for table 1."""
+    settings = RunSettings(
+        experiment="E0_reproduction",
+        person="nioosha",
+        extension="reproduction",
+        condition="original",
+        level="na",
+        seed=42,
+        benchmark="timeomni",
+        split=split,
+        model="timeomni-1-7b",
+        model_id="synthetic",
+        question_file="q.json",
+        question_sha256="0" * 64,
+        n_questions=len(classes),
+        inference={"batch_size": 8},
+        runtime_min=12.6,
+    )
+    answers = tuple(t1.Answer(_question(i), None, c) for i, c in enumerate(classes))
+    return t1.Run("timeomni-1-7b", split, settings, answers, disagreements)
+
+
+def test_std_error_is_the_binomial_one():
+    assert t1.std_error(90.0, 200) == pytest.approx(2.1213, abs=1e-4)
+    assert t1.std_error(66.6667, 120) == pytest.approx(4.3033, abs=1e-4)
+    assert t1.std_error(100.0, 50) == 0.0
+    assert t1.std_error(None, 50) is None
+    assert t1.std_error(50.0, 0) is None
+
+
+@pytest.mark.skipif(not README.is_file(), reason="third_party submodule not checked out")
+@pytest.mark.parametrize("model", ["timeomni-1-7b", "qwen2.5-7b-instruct"])
+def test_paper_values_match_the_upstream_readme(model):
+    label = {"timeomni-1-7b": "TimeOmni-1-7B", "qwen2.5-7b-instruct": "Qwen2.5-Instruct-7B"}[model]
+    text = README.read_text(encoding="utf-8")
+    rows = [
+        [re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)]
+        for r in re.findall(r"<tr>(.*?)</tr>", text, re.DOTALL)
+    ]
+    matches = [r for r in rows if r and r[0] == label]
+    assert len(matches) == 1  # columns 1 and 2: Task 1 ID and OOD, "ACC/SR"
+    for split, value in zip(("id", "ood"), matches[0][1:3], strict=True):
+        assert value == f"{t1.paper(model, split)[0]:.1f}/{t1.paper(model, split)[1]:.1f}"
+
+
+def test_scores_table_on_the_synthetic_runs(ws):
+    runs = {(m, s): t1.load_run(ws, s, m) for m in ws.model.names for s in ws.data.splits}
+    table = t1.section_scores(runs, ws)
+    assert table.count("\n| ") == 1 + 4  # header + 2 models × 2 splits, in config order
+    head = [c.strip() for c in table.splitlines()[2].strip("|").split(" | ")]
+    assert head == list(t1.SCORE_HEADERS)
+    order = [tuple(line.split(" | ")[:2]) for line in table.splitlines()[4:8]]
+    models = ("| timeomni-1-7b", "| qwen2.5-7b-instruct")
+    assert order == [(m, sp) for m in models for sp in ("id", "ood")]
+    row = dict(zip(t1.SCORE_HEADERS, _row(table, "timeomni-1-7b", "id"), strict=True))
+    # ID: 200 = 40 rounds of PATTERN → 80 correct, 40 incorrect, 40 empty, 40 no tag
+    assert row == {
+        "model": "timeomni-1-7b",
+        "split": "id",
+        "status": "scored",
+        "n": "200",
+        "answered": "200",
+        "valid": "120",
+        "correct": "80",
+        "acc (valid)": "66.7",
+        "± SE": "4.3",
+        "paper acc": "90.7",
+        "gap": "-24.0",
+        "gap / SE": "-5.6",
+        "success rate": "60.0",
+        "paper SR": "97.5",
+        "acc (all)": "40.0",
+        "reward disagreements": "0",
+        "batch size": "8",
+        "minutes": "0",
+    }
+    assert _row(table, "timeomni-1-7b", "ood")[15:17] == ["0", "32"]
+    qwen = dict(zip(t1.SCORE_HEADERS, _row(table, "qwen2.5-7b-instruct", "ood"), strict=True))
+    assert qwen["status"] == "open (not scored yet)"
+    assert (qwen["n"], qwen["paper acc"], qwen["paper SR"]) == ("899", "42.8", "100.0")
+    assert {qwen[k] for k in ("valid", "acc (valid)", "± SE", "gap", "batch size")} == {"–"}
+
+
+def _score(classes: list[str], disagreements: int = 0) -> dict[str, str]:
+    cells = t1.score_row("timeomni-1-7b", "id", _fake_run(classes, disagreements=disagreements))
+    return dict(zip(t1.SCORE_HEADERS, cells, strict=True))
+
+
+def test_score_row_signs_and_undefined_values():
+    above = _score(["correct"] * 200)
+    assert (above["acc (valid)"], above["± SE"], above["gap"]) == ("100.0", "0.0", "+9.3")
+    assert above["gap / SE"] == "–"  # SE 0: the ratio is undefined, not infinite
+    assert above["minutes"] == "13"
+    empty = _score(["invalid_empty"] * 3, disagreements=2)
+    assert [empty[k] for k in ("valid", "acc (valid)", "± SE", "gap")] == ["0", "–", "–", "–"]
+    assert [empty[k] for k in ("success rate", "acc (all)", "reward disagreements")] == [
+        "0.0",
+        "0.0",
+        "2",
+    ]
+    missing = _score(["missing"] * 2)
+    assert [missing[k] for k in ("answered", "success rate", "acc (all)")] == ["0", "–", "0.0"]

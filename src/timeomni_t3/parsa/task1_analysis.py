@@ -32,7 +32,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -41,7 +41,7 @@ from timeomni_t3.common.config import ExperimentConfig
 from timeomni_t3.common.paths import run_path
 from timeomni_t3.common.records import read_scores
 from timeomni_t3.common.schema import Question, RunSettings, ScoredItem, TaskScore
-from timeomni_t3.parsa.testset_analysis import PAPER_TEST_COUNTS
+from timeomni_t3.parsa.testset_analysis import PAPER_ACC, PAPER_TEST_COUNTS
 from timeomni_t3.shared import stats
 
 TASK = "scenario_understanding"
@@ -49,6 +49,16 @@ SCORES_FILE = "scores.json"
 
 CLASSES = ("correct", "incorrect", "invalid_empty", "invalid_unextracted", "missing")
 VALID = ("correct", "incorrect")
+
+PAPER_SR: dict[tuple[str, str], float] = {
+    ("timeomni-1-7b", "id"): 97.5,
+    ("timeomni-1-7b", "ood"): 98.3,
+    ("qwen2.5-7b-instruct", "id"): 100.0,
+    ("qwen2.5-7b-instruct", "ood"): 100.0,
+}
+"""Task 1 success rate in percent, paper Table 1 (= upstream README results table)."""
+
+_PAPER_COLUMN = {"timeomni-1-7b": 0, "qwen2.5-7b-instruct": 1}  # order inside PAPER_ACC
 
 # upstream eval/utils.py: extract_answer (line 26) and the letters-only cleaning (line 50)
 _ANSWER = re.compile(r"<answer>\s*(.*?)\s*</answer>", re.DOTALL)
@@ -190,3 +200,105 @@ def _check_summary(s: TaskScore | None, items: Sequence[ScoredItem], path: Path)
     )
     if not ok:
         raise AnalysisError(f"{path}: the {TASK} summary in scores.json disagrees with its items")
+
+
+# ---------------------------------------------------------------- table 1: scores vs paper
+
+SCORE_HEADERS = (
+    "model",
+    "split",
+    "status",
+    "n",
+    "answered",
+    "valid",
+    "correct",
+    "acc (valid)",
+    "± SE",
+    "paper acc",
+    "gap",
+    "gap / SE",
+    "success rate",
+    "paper SR",
+    "acc (all)",
+    "reward disagreements",
+    "batch size",
+    "minutes",
+)
+NONE = "–"
+
+
+def paper(model: str, split: str) -> tuple[float, float]:
+    """Task 1 (accuracy on valid answers, success rate) in percent, paper Table 1."""
+    return PAPER_ACC[(TASK, split)][_PAPER_COLUMN[model]], PAPER_SR[(model, split)]
+
+
+def std_error(pct: float | None, n: int) -> float | None:
+    """Binomial standard error, in points, of a percentage measured on ``n`` answers."""
+    if pct is None or n <= 0:
+        return None
+    p = pct / 100
+    return 100 * math.sqrt(p * (1 - p) / n)
+
+
+def _num(x: float | None, fmt: str = ".1f") -> str:
+    return NONE if x is None else format(x, fmt)
+
+
+def score_row(model: str, split: str, run: Run | None) -> list[str]:
+    """One row of table 1 (cells in :data:`SCORE_HEADERS` order); an unscored run is "open"."""
+    acc_p, sr_p = paper(model, split)
+    if run is None:
+        row = dict.fromkeys(SCORE_HEADERS, NONE)
+        row.update(
+            model=model,
+            split=split,
+            status="open (not scored yet)",
+            n=str(PAPER_TEST_COUNTS[(TASK, split)]),
+            **{"paper acc": _num(acc_p), "paper SR": _num(sr_p)},
+        )
+        return [cell(row[h]) for h in SCORE_HEADERS]
+    s = summarise(a.cls for a in run.answers)
+    acc = s["acc_valid"]
+    se = std_error(acc, s["valid"])
+    gap = None if acc is None else acc - acc_p
+    ratio = None if gap is None or not se else gap / se
+    cells = [
+        model,
+        split,
+        "scored",
+        str(s["n"]),
+        str(s["answered"]),
+        str(s["valid"]),
+        str(s["correct"]),
+        _num(acc),
+        _num(se),
+        _num(acc_p),
+        _num(gap, "+.1f"),
+        _num(ratio, "+.1f"),
+        _num(s["success_rate"]),
+        _num(sr_p),
+        _num(s["acc_all"]),
+        str(run.disagreements),
+        str(run.settings.inference.get("batch_size", NONE)),
+        f"{run.settings.runtime_min:.0f}",
+    ]
+    return [cell(c) for c in cells]
+
+
+def section_scores(runs: Mapping[tuple[str, str], Run | None], cfg: ExperimentConfig) -> str:
+    """Table 1: our Task 1 scores next to the paper's, one row per model and split."""
+    rows = [score_row(m, s, runs.get((m, s))) for m in cfg.model.names for s in cfg.data.splits]
+    lines = [
+        "| " + " | ".join(SCORE_HEADERS) + " |",
+        "|" + "---|" * len(SCORE_HEADERS),
+        *("| " + " | ".join(r) + " |" for r in rows),
+    ]
+    return (
+        "## 1. Scores vs paper\n\n"
+        + "\n".join(lines)
+        + "\n\nSE: binomial standard error of our accuracy on valid answers, "
+        "100·√(p(1−p)/valid), in points; the paper value is taken as exact. A gap beyond about "
+        "±2 SE is more than sampling noise alone explains. Success rate = valid / answered "
+        "(upstream `get_score.py`); acc (all) counts every official question. Batch size and "
+        "minutes come from `run.json`; it records no vLLM version.\n"
+    )
