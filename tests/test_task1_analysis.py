@@ -576,3 +576,64 @@ def test_two_length_options_and_three_choices():
         "1 (100.0 %)",
         "100.0",
     )
+
+
+# ---------------------------------------- 6. table 3: by domain
+
+
+def _in(domain: str, q: Question) -> Question:
+    return q.model_copy(update={"domain": domain})
+
+
+def test_domain_table(ws):
+    qs = [
+        _in("X", _scenario_q(0, "C", WITH)),
+        _in("X", _scenario_q(1, "A", WITH)),
+        _in("X", _scenario_q(2, "C", WITHOUT)),
+        _in("A|B", _scenario_q(3, "B", WITHOUT)),  # a "|" must not split the cell
+    ]
+    outputs = ["<answer>C</answer>", "<answer>C</answer>", "", "<answer>B</answer>"]
+    answers = tuple(_answer(q, o) for q, o in zip(qs, outputs, strict=True))
+    run = t1.Run("timeomni-1-7b", "id", _fake_run(["correct"]).settings, answers, 0)
+    items = {"id": [t1.parsed(q, "id") for q in qs], "ood": [t1.parsed(qs[0], "ood")]}
+    text = t1.section_domains(items, {("timeomni-1-7b", "id"): run}, ws)
+    assert text.startswith("## 3. By domain\n")
+    headers = t1.domain_headers(ws.model.names)
+    assert headers[:4] == ["split", "domain", "n", "with a length option"]
+    assert headers[4:] == [
+        "timeomni-1-7b: valid",
+        "timeomni-1-7b: acc ± SE",
+        "timeomni-1-7b: success rate",
+        "qwen2.5-7b-instruct: valid",
+        "qwen2.5-7b-instruct: acc ± SE",
+        "qwen2.5-7b-instruct: success rate",
+    ]
+    rows = [
+        [c.strip() for c in re.split(r"(?<!\\)\|", line)[1:-1]]
+        for line in text.splitlines()
+        if line.startswith(("| id |", "| ood |"))
+    ]
+    by = {(r[0], r[1]): dict(zip(headers, r, strict=True)) for r in rows}
+    assert list(by) == [
+        ("id", "A\\|B"),
+        ("id", "X"),
+        ("id", "(all)"),
+        ("ood", "X"),
+        ("ood", "(all)"),
+    ]
+    x = by[("id", "X")]
+    assert [x[h] for h in headers[2:7]] == ["3", "2 (66.7 %)", "2", "50.0 ± 35.4", "66.7"]
+    ab = by[("id", "A\\|B")]
+    assert [ab[h] for h in headers[2:7]] == ["1", "0 (0.0 %)", "1", "100.0 ± 0.0", "100.0"]
+    total = by[("id", "(all)")]
+    assert [total[h] for h in headers[2:7]] == ["4", "2 (50.0 %)", "3", "66.7 ± 27.2", "75.0"]
+    assert {x[h] for h in headers[7:]} == {"–"}  # Qwen not scored yet
+    assert [by[("ood", "X")][h] for h in headers[2:5]] == ["1", "1 (100.0 %)", "–"]  # TimeOmni open
+
+
+def test_domain_cells_with_no_valid_answer():
+    qs = [_in("X", _scenario_q(0, "C", WITH))]
+    run = t1.Run("timeomni-1-7b", "id", _fake_run(["correct"]).settings, (_answer(qs[0], ""),), 0)
+    assert t1.domain_cells(run, "X") == ["0", "–", "0.0"]
+    assert t1.domain_cells(run, None) == ["0", "–", "0.0"]  # None: every domain
+    assert t1.domain_cells(None, "X") == ["–", "–", "–"]

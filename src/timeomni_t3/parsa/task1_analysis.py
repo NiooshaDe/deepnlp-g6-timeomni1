@@ -456,3 +456,57 @@ def section_length_cue(
         "none does, so the cue can't help. A model that leans on the cue is much better on "
         "*with* than on *without*.\n"
     )
+
+
+# ---------------------------------------------------------------- table 3: by domain
+
+ALL = "(all)"
+
+
+def domain_headers(models: Sequence[str]) -> list[str]:
+    cols = ("valid", "acc ± SE", "success rate")
+    return ["split", "domain", "n", "with a length option"] + [
+        f"{m}: {c}" for m in models for c in cols
+    ]
+
+
+def domain_cells(run: Run | None, domain: str | None) -> list[str]:
+    """valid, accuracy ± SE and success rate of one run on one domain (None: all domains)."""
+    if run is None:
+        return [NONE] * 3
+    s = summarise(a.cls for a in run.answers if domain is None or a.question.domain == domain)
+    acc, se = s["acc_valid"], std_error(s["acc_valid"], s["valid"])
+    both = NONE if acc is None or se is None else f"{acc:.1f} ± {se:.1f}"
+    return [str(s["valid"]), both, _num(s["success_rate"])]
+
+
+def section_domains(
+    items: Mapping[str, Sequence[Item]],
+    runs: Mapping[tuple[str, str], Run | None],
+    cfg: ExperimentConfig,
+) -> str:
+    """Table 3: n, the length-option share and each model's scores per domain and split."""
+    rows = []
+    for split in cfg.data.splits:
+        domains: list[str | None] = [*sorted({i.question.domain for i in items[split]}), None]
+        for d in domains:
+            group = [i for i in items[split] if d is None or i.question.domain == d]
+            hits = [h for i in group if (h := length_options(i)) is not None]
+            model_cells = [
+                c for m in cfg.model.names for c in domain_cells(runs.get((m, split)), d)
+            ]
+            cells = [
+                split,
+                ALL if d is None else d,
+                str(len(group)),
+                _count(sum(bool(h) for h in hits), len(hits)),
+                *model_cells,
+            ]
+            rows.append([cell(c) for c in cells])
+    return (
+        "## 3. By domain\n\n"
+        + _md_table(domain_headers(cfg.model.names), rows)
+        + "\n\nDescriptive only: some domains are small (SE = binomial standard error of the "
+        "accuracy on valid answers). *with a length option*: share of the questions where at "
+        f"least one option states the series length (table 2). The {ALL} rows repeat table 1.\n"
+    )
