@@ -82,6 +82,26 @@ def test_resume_with_other_settings_is_refused(workspace, capsys):
     assert "different settings (decoding, inference)" in capsys.readouterr().err
 
 
+def test_resume_with_a_changed_question_file_is_refused(workspace, capsys):
+    """Same settings, one question edited: the run must not continue (upstream resumes by
+    line count, so old and new questions would mix in one output file)."""
+    args = ["--config", E0, *workspace["sets"], "--set", "model.names=[timeomni-1-7b]"]
+    assert cli.infer_main(args) == 0
+    cfg = load_config(E0, workspace["overrides"])
+    run_dir = run_path(cfg, "id", "timeomni-1-7b")
+    before = (run_dir / "outputs0.json").read_text(encoding="utf-8")
+    path = workspace["root"] / "raw" / "timeomni" / "timeomni1_id_test.json"
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    rows[0]["problem"] += " (edited)"
+    path.write_text(json.dumps(rows), encoding="utf-8")
+
+    assert cli.infer_main(args) == 1
+    assert "different settings (question_sha256)" in capsys.readouterr().err
+    assert (run_dir / "outputs0.json").read_text(encoding="utf-8") == before
+    calls = (run_dir / "calls.log").read_text().splitlines()
+    assert len(calls) == 1  # upstream was not started again
+
+
 def test_test_run_uses_a_small_copy_and_no_csv_rows(workspace):
     args = ["--config", E0, *workspace["sets"], "--set", "inference.limit=5"]
     assert cli.infer_main(args) == 0
