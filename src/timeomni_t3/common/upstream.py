@@ -21,7 +21,9 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -98,6 +100,22 @@ def upstream_commit(cfg: ExperimentConfig) -> str | None:
     return res.stdout.strip() or None
 
 
+def interpreter(cfg: ExperimentConfig) -> str:
+    """The Python that runs the upstream scripts: ``inference.python_bin``.
+
+    The default (``python``) is not on the PATH when a ``t3-…`` command is started from a
+    virtual environment that is not activated (``.venv/bin/t3-score``). In that case the
+    interpreter running this command is used: it has the same packages. Any other value
+    that cannot be found is an error, never replaced silently.
+    """
+    name = cfg.inference.python_bin
+    if shutil.which(name):
+        return name
+    if name == type(cfg.inference)().python_bin:  # the default, not set by the user
+        return sys.executable
+    raise UpstreamError(f"inference.python_bin={name!r} not found on this machine")
+
+
 def prediction_files(run_dir: Path, proc_total: int) -> list[Path]:
     """Upstream writes ``<output_path minus .json><proc_id>.json``: outputs0.json, …"""
     return [run_dir / f"outputs{i}.json" for i in range(proc_total)]
@@ -112,7 +130,7 @@ def inference_commands(
     cmds = []
     for proc_id, gpu in enumerate(inf.gpu_ids):
         argv = [
-            inf.python_bin,
+            interpreter(cfg),
             str(script),
             "--model_dir", MODELS[model],
             "--test_file", str(question_file),
@@ -140,7 +158,7 @@ def inference_commands(
 def score_command(cfg: ExperimentConfig, *, model: str, run_dir: Path) -> Command:
     script = Path(cfg.upstream.dir) / "eval" / "get_score.py"
     argv = [
-        cfg.inference.python_bin,
+        interpreter(cfg),
         str(script),
         "--input_path", str(run_dir / "outputs.json"),
         "--output_path", str(run_dir / SCORES_FILE),
