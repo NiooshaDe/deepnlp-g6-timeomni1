@@ -1,6 +1,7 @@
 """The upstream wrappers, run against a fake upstream with the same arguments and formats."""
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,8 +14,10 @@ from timeomni_t3.common.results import read_results
 from timeomni_t3.common.upstream import (
     UpstreamError,
     inference_commands,
+    interpreter,
     prediction_files,
     require_upstream,
+    score_command,
 )
 
 E0 = "configs/e0_reproduction.yaml"
@@ -80,6 +83,53 @@ def test_resume_with_other_settings_is_refused(workspace, capsys):
     assert cli.infer_main(args) == 0
     assert cli.infer_main([*args, "--set", "inference.max_model_len=8192"]) == 1
     assert "different settings (decoding, inference)" in capsys.readouterr().err
+
+
+def test_resume_with_a_changed_question_file_is_refused(workspace, capsys):
+    """Same settings, one question edited: the run must not continue (upstream resumes by
+    line count, so old and new questions would mix in one output file)."""
+    args = ["--config", E0, *workspace["sets"], "--set", "model.names=[timeomni-1-7b]"]
+    assert cli.infer_main(args) == 0
+    cfg = load_config(E0, workspace["overrides"])
+    run_dir = run_path(cfg, "id", "timeomni-1-7b")
+    before = (run_dir / "outputs0.json").read_text(encoding="utf-8")
+    path = workspace["root"] / "raw" / "timeomni" / "timeomni1_id_test.json"
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    rows[0]["problem"] += " (edited)"
+    path.write_text(json.dumps(rows), encoding="utf-8")
+
+    assert cli.infer_main(args) == 1
+    assert "different settings (question_sha256)" in capsys.readouterr().err
+    assert (run_dir / "outputs0.json").read_text(encoding="utf-8") == before
+    calls = (run_dir / "calls.log").read_text().splitlines()
+    assert len(calls) == 1  # upstream was not started again
+
+
+def test_default_python_falls_back_to_this_interpreter(monkeypatch, tmp_path):
+    """``.venv/bin/t3-score`` without an activated environment: no ``python`` on the PATH."""
+    monkeypatch.setenv("PATH", str(tmp_path))
+    cfg = load_config(E0, [])
+    assert interpreter(cfg) == sys.executable
+    assert score_command(cfg, model="timeomni-1-7b", run_dir=Path("x")).argv[0] == sys.executable
+    cmds = inference_commands(
+        cfg, model="timeomni-1-7b", question_file=Path("q.json"), run_dir=Path("x"), script=None
+    )
+    assert cmds[0].argv[0] == sys.executable
+
+
+def test_python_on_the_path_is_used_as_configured(monkeypatch, tmp_path):
+    fake = tmp_path / "python"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert interpreter(load_config(E0, [])) == "python"
+
+
+def test_a_configured_python_that_is_missing_is_an_error(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    cfg = load_config(E0, ["inference.python_bin=python3-missing"])
+    with pytest.raises(UpstreamError, match="python3-missing"):
+        interpreter(cfg)
 
 
 def test_test_run_uses_a_small_copy_and_no_csv_rows(workspace):
