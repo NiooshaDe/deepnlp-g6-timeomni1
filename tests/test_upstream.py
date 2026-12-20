@@ -66,6 +66,25 @@ def test_reproduction_end_to_end(workspace):
     assert cli.score_main(["--config", E0, *sets, "--set", "inference.gpu_ids=[0, 1]"]) == 1
 
 
+def test_valid_answers_that_are_not_one_letter_are_counted(workspace, capsys):
+    args = ["--config", E0, *workspace["sets"], "--set", "model.names=[timeomni-1-7b]"]
+    args += ["--set", "data.splits=[id]"]
+    assert cli.infer_main(args) == 0
+    cfg = load_config(E0, workspace["overrides"])
+    out = run_path(cfg, "id", "timeomni-1-7b") / "outputs0.json"
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    first = next(r for r in rows if r["task_type"] == "causality_discovery")
+    first["pred_rat"] = f"<think>fake</think><answer>Option {first['response']}</answer>"
+    out.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    assert cli.score_main(args) == 0
+    table = {r.task: r for r in read_results(workspace["root"] / "results.csv")}
+    assert table["causality_discovery"].not_single_letter == 1
+    assert table["decision_making"].not_single_letter == 0
+    assert table["event_aware_forecasting"].not_single_letter == 0
+    assert "1 valid answer(s) are not a single letter" in capsys.readouterr().err
+
+
 def test_finished_run_is_not_restarted(workspace):
     args = ["--config", E0, *workspace["sets"], "--set", "model.names=[timeomni-1-7b]"]
     assert cli.infer_main(args) == 0

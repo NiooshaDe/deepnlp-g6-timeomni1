@@ -80,6 +80,8 @@ def test_result_row_ok_and_key(result_row_dict):
         ({"metric": "acc_valid"}, "metric"),
         ({"score": 101}, "percent"),
         ({"score_all": 70.0}, "cannot be above score"),
+        ({"not_single_letter": 801}, "cannot be above n"),
+        ({"not_single_letter": -1}, "not_single_letter"),
         ({"split": "test"}, "does not fit benchmark"),
         ({"success_rate": 100.5}, "success_rate"),
         ({"person": "someone"}, "person"),
@@ -95,6 +97,8 @@ def test_result_row_forecast_uses_mae(result_row_dict):
     row = {**result_row_dict, "task": "event_aware_forecasting", "metric": "mae"}
     r = ResultRow.model_validate({**row, "score": 145.53, "score_all": 187.0})
     assert (r.score, r.score_all) == (145.53, 187.0)  # the penalty can only raise the MAE
+    with pytest.raises(ValidationError, match="use 0 for MAE"):
+        ResultRow.model_validate({**row, "not_single_letter": 1})
 
 
 def test_run_settings_identity_ignores_runtime():
