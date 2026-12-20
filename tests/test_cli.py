@@ -148,6 +148,7 @@ def test_transform_refuses_conditions_without_a_file(workspace, capsys):
 def test_stats_validates_inputs_and_writes_a_report(
     tmp_path, question_dict, prediction_dict, monkeypatch, capsys
 ):
+    from timeomni_t3.common.manifest import write_manifest
     from timeomni_t3.common.schema import RunSettings
     from timeomni_t3.shared import stats
 
@@ -170,6 +171,8 @@ def test_stats_validates_inputs_and_writes_a_report(
         (tmp_path / name / "run.json").write_text(run.model_dump_json(), encoding="utf-8")
         path = tmp_path / name / "scores.json"
         path.write_text(json.dumps([summary, {**prediction_dict, "reward": 1.0, "is_valid": True}]))
+        (tmp_path / name / "outputs0.json").write_text(json.dumps(prediction_dict) + "\n")
+        write_manifest(tmp_path / name)
         files.append(str(path))
     args = ["--config", "configs/e0_reproduction.yaml", "--set", f"data.raw_dir={tmp_path / 'raw'}",
             "--baseline", files[0], "--condition"]  # fmt: skip
@@ -180,5 +183,9 @@ def test_stats_validates_inputs_and_writes_a_report(
     run_b = tmp_path / "b" / "run.json"
     run_b.write_text(run_b.read_text().replace('"split":"id"', '"split":"ood"'), encoding="utf-8")
     capsys.readouterr()
+    # An edited run.json no longer matches the manifest of its run folder.
+    assert cli.stats_main([*args, files[1]]) == 1
+    assert "run.json changed after the run was scored" in capsys.readouterr().err
+    write_manifest(tmp_path / "b")  # a run that really is OOD
     assert cli.stats_main([*args, files[1]]) == 1
     assert "baseline is timeomni/id, condition is timeomni/ood" in capsys.readouterr().err
