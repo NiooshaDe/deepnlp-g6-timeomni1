@@ -301,18 +301,17 @@ def result_rows(cfg: ExperimentConfig, run_dir: Path) -> list[ResultRow]:
     """Turn ``scores.json`` + ``run.json`` into rows of the shared results table."""
     settings = load_run_settings(run_dir)
     summary, _ = read_scores(run_dir / SCORES_FILE)
-    variant = cfg.results.score
     rows = []
     for task, s in summary.items():
         if task == "overall" or s.total_samples == 0:
             continue
-        rows.append(_row(settings, task, s, variant))
+        rows.append(_row(settings, task, s))
     return rows
 
 
-def _row(settings: RunSettings, task: str, s: TaskScore, variant: str) -> ResultRow:
+def _row(settings: RunSettings, task: str, s: TaskScore) -> ResultRow:
     is_mae = task == FORECAST_TASK
-    raw = s.valid_score if variant == "valid" else s.overall_score
+    scale = 1 if is_mae else 100  # accuracy in percent, MAE as it is
     return ResultRow.model_validate(
         {
             "person": settings.person,
@@ -325,8 +324,9 @@ def _row(settings: RunSettings, task: str, s: TaskScore, variant: str) -> Result
             "task": task,
             "split": settings.split,
             "n": s.total_samples,
-            "metric": f"{'mae' if is_mae else 'acc'}_{variant}",
-            "score": round(raw if is_mae else raw * 100, 4),
+            "metric": "mae" if is_mae else "acc",
+            "score": round(s.valid_score * scale, 4),
+            "score_all": round(s.overall_score * scale, 4),
             "success_rate": round(s.success_rate * 100, 4),
             "runtime_min": round(settings.runtime_min, 2),
         }

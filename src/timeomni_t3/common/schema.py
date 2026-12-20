@@ -132,10 +132,11 @@ LEVELS_BY_CONDITION: dict[str, tuple[str, ...]] = {
 only if time is left); numbers kept ``half`` / ``none``; context removed ``half`` / ``all``;
 time order shuffled at 50 % / 100 % of positions (``p50`` / ``p100``). ``na`` = no level."""
 
-Metric = Literal["acc_valid", "acc_overall", "mae_valid", "mae_overall"]
-METRICS: tuple[str, ...] = ("acc_valid", "acc_overall", "mae_valid", "mae_overall")
-"""``valid`` = computed on extractable answers only (what the paper reports); ``overall`` =
-all answers, with upstream's penalty for invalid ones."""
+Metric = Literal["acc", "mae"]
+METRICS: tuple[str, ...] = ("acc", "mae")
+"""What ``score`` and ``score_all`` measure: accuracy in percent (Tasks 1, 2, 4) or MAE
+(Task 3). Each row has both variants: ``score`` on extractable answers only (what the paper
+reports) and ``score_all`` on all answers, with upstream's penalty for invalid ones."""
 
 RESULT_COLUMNS: tuple[str, ...] = (
     "person",
@@ -150,6 +151,7 @@ RESULT_COLUMNS: tuple[str, ...] = (
     "n",
     "metric",
     "score",
+    "score_all",
     "success_rate",
     "runtime_min",
 )
@@ -336,8 +338,10 @@ class ResultRow(_Strict):
         task: TimeOmni task name.
         split: ``id`` / ``ood`` (TimeOmni-1) or ``test`` (converted benchmarks).
         n: Number of questions scored.
-        metric: Which score: accuracy or MAE, valid-only or overall.
-        score: Accuracy in percent (0–100) or MAE (lower is better), as in the paper's tables.
+        metric: ``acc`` (accuracy in percent, 0–100) or ``mae`` (lower is better).
+        score: On valid answers only, as in the paper's tables (upstream ``valid_score``).
+        score_all: On all answers (upstream ``overall_score``): an invalid answer counts as
+            wrong, or as the all-zeros forecast for MAE.
         success_rate: Share of valid answers, in percent.
         runtime_min: Inference wall-clock minutes for the whole run file.
     """
@@ -354,6 +358,7 @@ class ResultRow(_Strict):
     n: int = Field(ge=1)
     metric: Metric
     score: float = Field(ge=0)
+    score_all: float = Field(ge=0)
     success_rate: float = Field(ge=0, le=100)
     runtime_min: float = Field(ge=0)
 
@@ -371,8 +376,13 @@ class ResultRow(_Strict):
         is_mae = self.metric.startswith("mae")
         if is_mae != (self.task == FORECAST_TASK):
             raise ValueError(f"metric {self.metric!r} does not fit task {self.task!r}")
-        if not is_mae and self.score > 100:
+        if not is_mae and max(self.score, self.score_all) > 100:
             raise ValueError("accuracy is in percent and must be <= 100")
+        if not is_mae and self.score_all > self.score + 1e-3:
+            raise ValueError(
+                "score_all (all answers) cannot be above score (valid answers only): "
+                "an invalid answer counts as wrong"
+            )
         official = self.benchmark == "timeomni"
         if official != (self.split in OFFICIAL_SPLITS):
             raise ValueError(f"split {self.split!r} does not fit benchmark {self.benchmark!r}")
