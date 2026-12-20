@@ -153,6 +153,7 @@ RESULT_COLUMNS: tuple[str, ...] = (
     "score",
     "score_all",
     "success_rate",
+    "not_single_letter",
     "runtime_min",
 )
 
@@ -343,6 +344,9 @@ class ResultRow(_Strict):
         score_all: On all answers (upstream ``overall_score``): an invalid answer counts as
             wrong, or as the all-zeros forecast for MAE.
         success_rate: Share of valid answers, in percent.
+        not_single_letter: Valid answers that are not a single letter (``Option B``,
+            ``B) rising``): the official scorer accepts them as valid and marks them wrong, so
+            the success rate hides them. Always 0 for the forecasting task.
         runtime_min: Inference wall-clock minutes for the whole run file.
     """
 
@@ -360,6 +364,7 @@ class ResultRow(_Strict):
     score: float = Field(ge=0)
     score_all: float = Field(ge=0)
     success_rate: float = Field(ge=0, le=100)
+    not_single_letter: int = Field(ge=0)
     runtime_min: float = Field(ge=0)
 
     @model_validator(mode="after")
@@ -383,6 +388,10 @@ class ResultRow(_Strict):
                 "score_all (all answers) cannot be above score (valid answers only): "
                 "an invalid answer counts as wrong"
             )
+        if self.not_single_letter > self.n:
+            raise ValueError("not_single_letter cannot be above n")
+        if is_mae and self.not_single_letter:
+            raise ValueError("not_single_letter is for multiple-choice tasks; use 0 for MAE")
         official = self.benchmark == "timeomni"
         if official != (self.split in OFFICIAL_SPLITS):
             raise ValueError(f"split {self.split!r} does not fit benchmark {self.benchmark!r}")

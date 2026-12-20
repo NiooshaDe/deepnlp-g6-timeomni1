@@ -26,6 +26,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from timeomni_t3.common.answers import not_single_letter
 from timeomni_t3.common.config import ExperimentConfig
 from timeomni_t3.common.paths import run_path
 from timeomni_t3.common.records import (
@@ -300,16 +301,24 @@ def load_run_settings(run_dir: Path) -> RunSettings:
 def result_rows(cfg: ExperimentConfig, run_dir: Path) -> list[ResultRow]:
     """Turn ``scores.json`` + ``run.json`` into rows of the shared results table."""
     settings = load_run_settings(run_dir)
-    summary, _ = read_scores(run_dir / SCORES_FILE)
+    summary, items = read_scores(run_dir / SCORES_FILE)
+    odd = not_single_letter(items)
     rows = []
     for task, s in summary.items():
         if task == "overall" or s.total_samples == 0:
             continue
-        rows.append(_row(settings, task, s))
+        if odd[task]:
+            log.warning(
+                "%s, %s: %d valid answer(s) are not a single letter (scored as wrong)",
+                run_dir.name,
+                task,
+                odd[task],
+            )
+        rows.append(_row(settings, task, s, odd[task]))
     return rows
 
 
-def _row(settings: RunSettings, task: str, s: TaskScore) -> ResultRow:
+def _row(settings: RunSettings, task: str, s: TaskScore, odd: int) -> ResultRow:
     is_mae = task == FORECAST_TASK
     scale = 1 if is_mae else 100  # accuracy in percent, MAE as it is
     return ResultRow.model_validate(
@@ -328,6 +337,7 @@ def _row(settings: RunSettings, task: str, s: TaskScore) -> ResultRow:
             "score": round(s.valid_score * scale, 4),
             "score_all": round(s.overall_score * scale, 4),
             "success_rate": round(s.success_rate * 100, 4),
+            "not_single_letter": odd,
             "runtime_min": round(settings.runtime_min, 2),
         }
     )

@@ -68,6 +68,7 @@ def result_row_dict() -> dict:
         "score": 69.3,
         "score_all": 69.2,
         "success_rate": 99.8,
+        "not_single_letter": 0,
         "runtime_min": 41.5,
     }
 
