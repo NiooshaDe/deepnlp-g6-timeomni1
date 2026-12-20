@@ -1,8 +1,11 @@
 # E5 – Extension B: TSAQA (HF TSAQA/TSAQA-Benchmark), converted to TimeOmni questions.
-# Owner: Nioosha (P1-06 – P1-08). ~350 sampled questions, both models, three conditions:
-#   zero-shot (this file as is)
-#   few-shot:   --set condition.name=few_shot   (raise inference.max_model_len if the prompts need it)
+# Owner: Nioosha (P1-06 – P1-08). 350 sampled questions, both models, three conditions:
+#   convert:    t3-convert --config configs/e5_tsaqa.yaml   (writes sample, few-shot, ids)
+#   zero-shot:  this file as is
+#   few-shot:   --set condition.name=few_shot
 #   no numbers: --set condition.name=no_numbers --set condition.level=none  (after t3-transform)
+# The three conditions use the same 350 questions (paired).
+# Decisions and counts: notes/nioosha/p1-07-tsaqa-conversion.md.
 # Test run first: --set inference.limit=20
 experiment:
   id: E5
@@ -21,8 +24,10 @@ condition:
   name: zero_shot
   level: na
   few_shot_k: 3
-  few_shot_with_reasoning: false  # decide in the conversion issue: examples with reasoning or not
+  few_shot_with_reasoning: false  # TSAQA has no gold reasoning: answer-only examples
 
 inference:
-  max_model_len: 16384            # few-shot may need more; the model supports 32768
+  max_model_len: 16384            # team value (#59); also sets the too_long drops in
+                                  # t3-convert (prompt > max_model_len - 2048); longest 3-shot
+                                  # prompt in the sample: 10,291 tokens
   batch_size: 8
