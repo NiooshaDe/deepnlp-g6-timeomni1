@@ -134,7 +134,7 @@ t3-stats   --config configs/e2_no_numbers.yaml --baseline outputs/E0_reproductio
 ### How to run each person's part
 
 <!-- Each person adds their own entry here (ALL-02). -->
-- **Nioosha** – prefill inference, TSAQA: TODO(Nioosha)
+- **Nioosha** – remove the reasoning (`P1-04`, `configs/e1_no_reasoning.yaml`, see `notes/nioosha/p1-04-prefill.md`): for this config `t3-infer` runs `src/timeomni_t3/nioosha/prefill_inference.py` instead of upstream `eval/inference.py`. The model's answer is started for it with an empty think block and `<answer>`, so it answers directly; the system prompt stays the same and base Qwen gets the same prefill. Build the shared sample first (`t3-sample`, above). Test run: `t3-infer --config configs/e1_no_reasoning.yaml --set inference.limit=20`, then `t3-score` with the same arguments (a test run adds no CSV rows). Full run: the same two commands without `--set inference.limit=20`. Output length (tokens, counted afterwards from the saved answers) and runtime of a run: `python -m timeomni_t3.nioosha.output_length --run-dir outputs/E1_no_reasoning/<run>`. TSAQA: TODO(Nioosha)
 - **Parsa** – test-set analysis, remove the numbers, statistics, TSRBench: TODO(Parsa)
 - **Erfaneh** – stratified sample (`P3-01`, `data/splits/timeomni_stratified75_seed42.txt`, see `notes/erfaneh/stratified-sample.md`); remove the context, ChatTS: TODO(Erfaneh)
 - **Hamidreza** – shuffle the time order, MMTS-Bench, Colab demo: TODO(Hamidreza)
@@ -178,7 +178,7 @@ T1 Scenario Understanding · T2 Causality Discovery · T3 Event-aware Forecastin
 
 - It runs **unmodified**. `t3-infer` / `t3-score` only translate the config into the arguments that upstream `eval/run-timeomini_test.sh` passes to `eval/inference.py` and `eval/get_score.py` (`src/timeomni_t3/common/upstream.py`).
 - Decoding is fixed inside upstream: temperature 0.1, top_p 0.001, repetition_penalty 1.05, `max_tokens = max_model_len`.
-- **Changed copies** (separate files, each starting with a comment saying what changed and why): `src/timeomni_t3/nioosha/prefill_inference.py` (to be written: prefilled assistant turn for "no reasoning").
+- **Changed copies** (separate files, each starting with a comment saying what changed and why): `src/timeomni_t3/nioosha/prefill_inference.py` (copy of `eval/inference.py`: prefilled assistant turn for "no reasoning"; `tests/test_prefill.py` checks that nothing else differs).
 
 ## Data policy
 
