@@ -76,7 +76,7 @@ _TEMPLATES: dict[str, tuple[str, list[tuple[str, str]]]] = {
 
 
 def _series(length: int, offset: int, *, sci: bool = False) -> list[float]:
-    vals = [round(-1.2 + 0.03 * (i % 17) + offset * 0.0013, 6) for i in range(length)]
+    vals = [round(-1.2 + 0.03 * (i % 17) + offset * 0.013, 6) for i in range(length)]
     if sci:
         vals[0] = 7.756e-7
         vals[1] = -1.25e-5
@@ -135,7 +135,15 @@ def test_format_plain_series_no_scientific_notation_and_no_neg_zero():
     out = C.format_plain_series([7.756e-7, -1.25e-5, -0.0001, 1.4567, -1.3214])
     assert not re.search(r"[eE][+-]?\d+", out)
     assert "-0.00" not in out
-    assert out == "[0.000, 0.000, 0.000, 1.457, -1.321]"
+    assert out == "[0.00, 0.00, 0.00, 1.46, -1.32]"
+
+
+def test_format_plain_series_is_stable_at_unit_std_boundary():
+    # Series with sd slightly below 1.0 (-6 ULP, as on row 20243 under Python 3.10 sum())
+    # would trigger 3 decimals via ceil(-log10(sd / 100)); explicit decimals=2 stays invariant.
+    boundary = [-0.9999999999999993, 0.9999999999999993]
+    out = C.format_plain_series(boundary)
+    assert out == "[-1.00, 1.00]"
 
 
 @pytest.mark.parametrize("task", sorted(_TEMPLATES))
@@ -318,8 +326,8 @@ def test_convert_rows_drops_and_pairing():
     dup_q = "Defs:\nSelect:\n(a) X\n(b) X\n(c) Y\n"
     rows.append(_make_row("Trend", 0, 6, 9003) | {"Question": dup_q})  # identical_options
     rows.append(_make_row("Trend", 0, 400, 9004))  # too_long under tight char budget
-    rows.append(_make_row("Trend", 0, 180, 9005))  # pool item for length-180 stratum
-    rows.append(_make_row("Trend", 0, 180, 9006))  # fits zero-shot, too_long_fewshot
+    rows.append(_make_row("Trend", 0, 220, 9005))  # pool item for length-220 stratum
+    rows.append(_make_row("Trend", 0, 220, 9006))  # fits zero-shot, too_long_fewshot
 
     res = C.convert_rows(
         rows,

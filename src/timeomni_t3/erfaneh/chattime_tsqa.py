@@ -57,6 +57,7 @@ TASK_TYPE = "scenario_understanding"
 DOMAIN = "chattime_tsqa"
 EXCLUDED_LENGTHS: frozenset[int] = frozenset({512})
 POOL_PER_STRATUM = 2
+SERIES_DECIMALS = 2  # all eligible ChatTime TSQA series are z-scored (sd = 1.0)
 
 TASK_CATEGORIES: dict[str, str] = {
     "Trend": "trend",
@@ -121,8 +122,12 @@ class Conversion:
 
 
 def format_plain_series(values: Sequence[float]) -> str:
-    """Plain fixed-decimal list via :func:`format_series`, normalizing ``-0.00`` to ``0.00``."""
-    return _NEG_ZERO.sub(r"0\1", format_series(values))
+    """Plain fixed-decimal list via :func:`format_series`, normalizing ``-0.00`` to ``0.00``.
+
+    Uses fixed :data:`SERIES_DECIMALS` (2) because all eligible series are z-scored (``sd = 1.0``),
+    avoiding Python 3.10 vs. 3.12 ``sum()`` drift at the ``ceil(-log10(sd / 100)) = 2.0`` boundary.
+    """
+    return _NEG_ZERO.sub(r"0\1", format_series(values, decimals=SERIES_DECIMALS))
 
 
 def _series_hash(payload: str) -> str:
