@@ -65,13 +65,20 @@ OFFICIAL_SPLITS: tuple[str, ...] = ("id", "ood")
 use ``test``."""
 
 Benchmark = Literal[
-    "timeomni", "tsaqa", "tsrbench", "chatts", "mmts_bench", "time_mqa", "tsaia", "tsexam_agent"
+    "timeomni",
+    "tsaqa",
+    "tsrbench",
+    "chattime_tsqa",
+    "mmts_bench",
+    "time_mqa",
+    "tsaia",
+    "tsexam_agent",
 ]
 BENCHMARKS: tuple[str, ...] = (
     "timeomni",
     "tsaqa",
     "tsrbench",
-    "chatts",
+    "chattime_tsqa",
     "mmts_bench",
     "time_mqa",
     "tsaia",
@@ -80,7 +87,7 @@ BENCHMARKS: tuple[str, ...] = (
 NEW_BENCHMARKS: dict[str, str] = {
     "tsaqa": "nioosha",
     "tsrbench": "parsa",
-    "chatts": "erfaneh",
+    "chattime_tsqa": "erfaneh",
     "mmts_bench": "hamidreza",
 }
 """Extension B benchmark → owner. ``time_mqa``, ``tsaia`` and ``tsexam_agent`` are the agreed
