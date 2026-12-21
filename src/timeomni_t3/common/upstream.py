@@ -23,6 +23,7 @@ import logging
 import os
 import subprocess
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -150,20 +151,32 @@ def score_command(cfg: ExperimentConfig, *, model: str, run_dir: Path) -> Comman
     return Command(argv, {})
 
 
+def pick_limited(questions: Sequence[Question], n: int) -> list[Question]:
+    """``n`` questions, cycling through the groups in file order (the first question of each
+    group, then the second, …), so a test run touches every group.
+
+    A group is a task **and** a ``source_category``. TimeOmni questions have no category, so
+    they group by task exactly as before. A converted benchmark (Extension B) gives every
+    question ``task_type = scenario_understanding``; without the category, a file sorted by id
+    would give ``n`` questions of its first category only.
+    """
+    groups: dict[tuple[str, str | None], list[Question]] = {}
+    for q in questions:
+        groups.setdefault((q.task_type, q.source_category), []).append(q)
+    picked: list[Question] = []
+    while len(picked) < n and any(groups.values()):
+        for qs in groups.values():
+            if qs and len(picked) < n:
+                picked.append(qs.pop(0))
+    return picked
+
+
 def limited_questions(cfg: ExperimentConfig, question_file: Path) -> Path:
-    """For ``inference.limit = N``: a copy with N questions, cycling through the tasks in
-    file order so a 20-question test run touches every task."""
+    """For ``inference.limit = N``: a copy with N questions from :func:`pick_limited`."""
     n = cfg.inference.limit
     if n <= 0:
         return question_file
-    by_task: dict[str, list[Question]] = {}
-    for q in read_questions(question_file):
-        by_task.setdefault(q.task_type, []).append(q)
-    picked: list[Question] = []
-    while len(picked) < n and any(by_task.values()):
-        for qs in by_task.values():
-            if qs and len(picked) < n:
-                picked.append(qs.pop(0))
+    picked = pick_limited(read_questions(question_file), n)
     out = Path(cfg.data.question_dir) / f"{question_file.stem}_first{n}.json"
     write_questions(out, picked)
     return out
