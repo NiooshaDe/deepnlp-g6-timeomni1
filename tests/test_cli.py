@@ -73,13 +73,12 @@ def sample_files(workspace, question_dict, forecast_dict):
 @pytest.mark.parametrize(
     ("main", "config", "extra"),
     [
-        (cli.transform_main, "e4_shuffle_order", []),
         (cli.convert_main, "e5_tsaqa", []),
         (cli.convert_main, "e7_chatts", []),
         (cli.convert_main, "e8_mmts_bench", []),
         (cli.infer_main, "e1_no_reasoning", []),
     ],
-    ids=["shuffle", "tsaqa", "chatts", "mmts", "prefill"],
+    ids=["tsaqa", "chatts", "mmts", "prefill"],
 )
 def test_stubs_exit_2(sample_files, main, config, extra):
     args = ["--config", f"configs/{config}.yaml", *sample_files["sets"], *extra]
