@@ -63,8 +63,8 @@ def test_reproduction_end_to_end(workspace):
     assert len(rows) == 2 * 2 * 4  # models × splits × tasks
     acc = next(r for r in rows if r.task == "causality_discovery")
     mae = next(r for r in rows if r.task == "event_aware_forecasting")
-    assert (acc.metric, acc.score, acc.success_rate) == ("acc_valid", 100.0, 100.0)
-    assert mae.metric == "mae_valid" and mae.n == 3
+    assert (acc.metric, acc.score, acc.score_all, acc.success_rate) == ("acc", 100.0, 100.0, 100.0)
+    assert mae.metric == "mae" and mae.n == 3
 
     # scoring twice would duplicate rows: refused
     assert cli.score_main(["--config", E0, *sets, "--set", "inference.gpu_ids=[0, 1]"]) == 1
