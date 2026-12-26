@@ -758,7 +758,7 @@ def section_answers(
 
 # ---------------------------------------------------------------- table 6: wrong answers to read
 
-READ_PER_RUN = 15
+READ_PER_RUN = 20
 READ_HEADERS = (
     "model",
     "split",
