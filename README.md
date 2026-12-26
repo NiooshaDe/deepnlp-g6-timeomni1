@@ -151,6 +151,13 @@ Plan: one Colab Pro account (100 compute units / month), inference on an **L4** 
 | Debugging and re-runs (+50 %) | | ~7–10 h |
 | **Total** | | **~21–31 h ≈ 36–53 units** |
 
+**Measured on 17 Dec (reproduction, L4, `max_model_len` 16,384)** – the table above was made before these runs and is too low:
+
+- The L4 used **2.73 units per hour**, not ~1.7.
+- TimeOmni-1-7B took 5.7 h for ID (1,606 questions) and 7.2 h for OOD (2,448). Qwen2.5-7B-Instruct OOD took 4 h for its first 672 questions; the rest of it and Qwen ID are not run yet (estimate: 11 to 19 h more).
+- The cause is a few answers that repeat numbers up to the token limit (about 15,500 tokens, 12 to 16 minutes each; the whole batch waits). For Qwen on OOD forecasting this is 24 of the first 117 answers. A 20-question timing run does not show it.
+- Plan a full reproduction at 28 to 36 h, about 75 to 100 units. Details and the cells: `notes/nioosha/p1-02-colab-run-sheet.md`.
+
 Rough estimates; re-check after the 20-question timing run (`--set inference.limit=20`; `run.json` records the minutes). Rules of thumb:
 
 1. Disconnect as soon as a run finishes.
