@@ -162,17 +162,25 @@ def _p95(values: Sequence[int]) -> int:
 # ---------------------------------------------------------------- task-specific rules
 
 
-def length_rule(item: Item) -> float | None:
-    """Task 1: expected accuracy of "pick an option that contains the stated length"
-    (uniform among them; uniform among all options if none does). None if not applicable."""
-    p, gold = item.parsed, item.question.response
+def length_options(item: Item) -> list[str] | None:
+    """Task 1: the option letters whose text contains the series length as a whole number
+    (``[]`` if none does). None if not applicable (not exactly one series, or no options)."""
+    p = item.parsed
     if len(p.series) != 1 or not p.options:
         return None
     n = len(p.series[0].items)
     word = re.compile(rf"(?<![\d.]){n}(?!\d|\.\d)")
-    hits = [k for k, v in p.options.items() if word.search(v.replace(",", ""))]
-    pool = hits or list(p.options)
-    return (gold in pool) / len(pool)
+    return [k for k, v in p.options.items() if word.search(v.replace(",", ""))]
+
+
+def length_rule(item: Item) -> float | None:
+    """Task 1: expected accuracy of "pick an option that contains the stated length"
+    (uniform among them; uniform among all options if none does). None if not applicable."""
+    hits = length_options(item)
+    if hits is None:
+        return None
+    pool = hits or list(item.parsed.options)
+    return (item.question.response in pool) / len(pool)
 
 
 def causal_relation(option: str, first: str) -> str | None:
