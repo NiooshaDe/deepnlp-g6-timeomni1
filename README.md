@@ -5,7 +5,7 @@ Paper: *TimeOmni-1: Incentivizing Complex Reasoning with Time Series in Large La
 
 **Task.** TimeOmni-1 answers questions about time series written into the prompt as text (`[0.9, 0.86, 0.68, …]` + a description): which scenario produced a series, which series causes which, how an event changes a forecast, which action to take. We **reproduce** the released model's results on the released test set (4,054 questions, 4 tasks, ID + OOD), then **extend** the study with two extensions the paper does not contain. **We do not train**: the authors released no training code and no training data, so every experiment re-runs the released checkpoints on (modified copies of) test questions.
 
-**Approach.** Every experiment runs TimeOmni-1-7B and its untrained base, Qwen2.5-7B-Instruct, with the authors' unmodified inference and scoring scripts. *Extension A (ablation):* each team member removes or changes one ingredient of the input (the reasoning, the numbers, the text context, the time order) at two levels, on a shared stratified sample of 600 questions, and compares with the reproduction outputs on the same questions. *Extension B (new benchmarks):* each member converts one benchmark the paper never used (TSAQA, TSRBench, ChatTS, MMTS-Bench) into TimeOmni's format and runs zero-shot, few-shot (3 examples) and "remove the numbers". Differences are tested with paired bootstrap CIs and McNemar's test.
+**Approach.** Every experiment runs TimeOmni-1-7B and its untrained base, Qwen2.5-7B-Instruct, with the authors' unmodified inference and scoring scripts. *Extension A (ablation):* each team member removes or changes one ingredient of the input (the reasoning, the numbers, the text context, the time order) at two levels, on a shared stratified sample of 600 questions, and compares with the reproduction outputs on the same questions. *Extension B (new benchmarks):* each member converts one benchmark the paper never used (TSAQA, TSRBench, ChatTime TSQA, MMTS-Bench) into TimeOmni's format and runs zero-shot, few-shot (3 examples) and "remove the numbers". Differences are tested with paired bootstrap CIs and McNemar's test.
 
 | Step | What | Where |
 |---|---|---|
@@ -56,7 +56,7 @@ src/timeomni_t3/
   shared/                 sampler (Erfaneh) · problem parser, remove_numbers, stats (Parsa)
   nioosha/                no reasoning (prefill) · TSAQA                          (owner: Nioosha)
   parsa/                  test-set analysis · TSRBench                            (owner: Parsa)
-  erfaneh/                remove the context · ChatTS evaluation sets             (owner: Erfaneh)
+  erfaneh/                remove the context · ChatTime TSQA                      (owner: Erfaneh)
   hamidreza/              shuffle the time order · MMTS-Bench                     (owner: Hamidreza)
   registry.py             condition → transform, benchmark → converter
   cli.py                  t3-sample, t3-transform, t3-convert, t3-infer, t3-score, t3-stats
@@ -136,7 +136,7 @@ t3-stats   --config configs/e2_no_numbers.yaml --baseline outputs/E0_reproductio
 <!-- Each person adds their own entry here (ALL-02). -->
 - **Nioosha** – prefill inference, TSAQA: TODO(Nioosha)
 - **Parsa** – test-set analysis, remove the numbers, statistics, TSRBench: TODO(Parsa)
-- **Erfaneh** – stratified sample (`P3-01`, `data/splits/timeomni_stratified75_seed42.txt`, see `notes/erfaneh/stratified-sample.md`); remove the context, ChatTS: TODO(Erfaneh)
+- **Erfaneh** – stratified sample (`P3-01`, `data/splits/timeomni_stratified75_seed42.txt`, see `notes/erfaneh/stratified-sample.md`); remove the context, ChatTime TSQA: TODO(Erfaneh)
 - **Hamidreza** – shuffle the time order, MMTS-Bench, Colab demo: TODO(Hamidreza)
 
 ## Compute
@@ -195,7 +195,7 @@ T1 Scenario Understanding · T2 Causality Discovery · T3 Event-aware Forecastin
 |---|---|---|---|---|
 | Nioosha | Task 2 Causality Discovery, batch run of all tasks | no reasoning (prefill) | TSAQA | `src/timeomni_t3/nioosha/`, `common/`, `notes/nioosha/` |
 | Parsa | Task 1 Scenario Understanding, test-set analysis | remove the numbers (method reused in B) | TSRBench | `src/timeomni_t3/parsa/`, `shared/{problem_parser,remove_numbers,stats}.py`, `notes/parsa/` |
-| Erfaneh | Task 3 Event-aware Forecasting | remove the text context | ChatTS evaluation sets | `src/timeomni_t3/erfaneh/`, `shared/sampler.py`, `notes/erfaneh/` |
+| Erfaneh | Task 3 Event-aware Forecasting | remove the text context | ChatTime TSQA | `src/timeomni_t3/erfaneh/`, `shared/sampler.py`, `notes/erfaneh/` |
 | Hamidreza | Task 4 Decision Making | shuffle the time order | MMTS-Bench | `src/timeomni_t3/hamidreza/`, `notebooks/`, `notes/hamidreza/` |
 
 Course contact: Ali Yassine (teaching staff). Consulting sessions: 4, 9, 16, 23 Dec 2026 and 7 Jan 2027.

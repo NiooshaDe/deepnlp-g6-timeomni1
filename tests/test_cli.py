@@ -73,18 +73,81 @@ def sample_files(workspace, question_dict, forecast_dict):
 @pytest.mark.parametrize(
     ("main", "config", "extra"),
     [
-        (cli.transform_main, "e3_no_context", []),
-        (cli.transform_main, "e4_shuffle_order", []),
         (cli.convert_main, "e5_tsaqa", []),
         (cli.convert_main, "e8_mmts_bench", []),
         (cli.infer_main, "e1_no_reasoning", []),
     ],
-    ids=["no-context", "shuffle",
-         "tsaqa", "mmts", "prefill"],
-)  # fmt: skip
+    ids=["tsaqa", "mmts", "prefill"],
+)
 def test_stubs_exit_2(sample_files, main, config, extra):
     args = ["--config", f"configs/{config}.yaml", *sample_files["sets"], *extra]
     assert main(args) == 2
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [[], ["--set", "condition.level=all"]],
+    ids=["no-context-half", "no-context-all"],
+)
+def test_no_context_transform_writes_files(workspace, extra):
+    from test_remove_context import (
+        CAUSALITY,
+        CHOICE_SYSTEM,
+        DECISION,
+        FORECAST_BOTH,
+        FORECAST_SYSTEM,
+        SCENARIO,
+    )
+
+    from timeomni_t3.common.config import load_config
+    from timeomni_t3.common.paths import transformed_question_path
+    from timeomni_t3.common.records import read_questions
+
+    rows = [
+        Question(
+            question_id="1_scenario_understanding_test",
+            problem=SCENARIO,
+            response="C",
+            task_type="scenario_understanding",
+            domain="Environmental and Climate Data",
+            system=CHOICE_SYSTEM,
+        ),
+        Question(
+            question_id="1_causality_discovery_test",
+            problem=CAUSALITY,
+            response="B",
+            task_type="causality_discovery",
+            domain="Hydrology",
+            system=CHOICE_SYSTEM,
+        ),
+        Question(
+            question_id="1_event_aware_forecasting_test",
+            problem=FORECAST_BOTH,
+            response="[19.0, 27.0]",
+            task_type="event_aware_forecasting",
+            domain="taxi_dropoffs",
+            system=FORECAST_SYSTEM,
+        ),
+        Question(
+            question_id="1_decision_making_test",
+            problem=DECISION,
+            response="B",
+            task_type="decision_making",
+            domain="energy_battery_arbitrage",
+            system=CHOICE_SYSTEM,
+        ),
+    ]
+    qdir = workspace["root"] / "questions"
+    for split in ("id", "ood"):
+        write_questions(qdir / f"timeomni_{split}_stratified75_seed42.json", rows)
+
+    sets = [*workspace["sets"], *extra]
+    assert cli.transform_main(["--config", "configs/e3_no_context.yaml", *sets]) == 0
+    cfg = load_config("configs/e3_no_context.yaml", workspace["overrides"] + extra[1::2])
+    for split in ("id", "ood"):
+        out = read_questions(transformed_question_path(cfg, split))
+        assert [q.question_id for q in out] == [q.question_id for q in rows]
+        assert all(a.problem != b.problem for a, b in zip(rows, out, strict=True))
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,7 @@
 
 **Issue:** `#33` (`P3-05`) · **Owner:** Erfaneh · **Date:** 8 December 2026 · **Prior Record:** `notes/erfaneh/chatts-feasibility.md` *(preserved)*
 
-**Status:** **Conditional GO — `ChatTime TSQA` (`ChengsenWang/TSQA`)** *(pending team approval and next consultation with Ali Yassine, date to be set)* · **Conditional Real-World Backup:** `TS-Instruct QA Gold v2` · **High-Risk Conditional (Deferred):** `ARFBench`
+**Status:** **ChatTime TSQA (`ChengsenWang/TSQA`) — Approved by the team.** · **Conditional Real-World Backup:** `TS-Instruct QA Gold v2` · **High-Risk Conditional (Deferred):** `ARFBench`
 
 > **Evidence attribution:** Throughout this report, claims are separated into *independently verified* (primary sources, local scripts, exact tokenization, blind audits), *teammate-reported* (Nioosha's full-dataset `ChatTime TSQA` audit; Parsa's `PR #52`/`#53`/`#55` checks and draft `PR #57`; Hamidreza's `PR #54`), *hypotheses* (pre-experimental expectations), and *pending decisions*.
 

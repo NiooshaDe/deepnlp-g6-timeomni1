@@ -378,11 +378,15 @@ def pick_examples(
     seed: int,
     meta: dict[str, Rendered] | None = None,
 ) -> list[Question]:
-    """Select ``k`` deterministic demonstrations maximizing label, letter, and length diversity."""
+    """Select ``k`` deterministic demonstrations maximizing label, letter, and length diversity.
+
+    For pools of size <= 24 (18 per category here), exhaustive search with lexicographic
+    ``question_id`` tie-breaking is seed-independent; ``seed`` is used only for the greedy
+    fallback when ``len(pool) > 24``.
+    """
     if len(pool) < k:
         raise ValueError(f"few-shot pool has {len(pool)} questions, need {k}")
     candidates = sorted(pool, key=lambda q: q.question_id)
-    random.Random(seed).shuffle(candidates)
 
     if len(candidates) <= 24:
         best = max(
@@ -396,6 +400,8 @@ def pick_examples(
             ),
         )
         return sorted(best, key=lambda q: q.question_id)
+
+    random.Random(seed).shuffle(candidates)
 
     chosen: list[Question] = []
     for q in candidates:
