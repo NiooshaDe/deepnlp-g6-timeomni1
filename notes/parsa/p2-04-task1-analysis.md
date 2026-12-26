@@ -19,9 +19,11 @@ state its limit), and batch size 8 for ID but 32 for OOD. With gaps this small, 
 
 ## What the tables show
 
-1. **The length cue does not explain the score.** About half of the questions have an option that states the series
-   length. TimeOmni gets 91.3 (ID) / 89.3 (OOD) on those and 86.2 / 86.1 on the others. The differences (5.1 and 3.2
+1. **An option that states the exact length is not needed for a good score.** About half of the questions have such an
+   option. TimeOmni gets 91.3 (ID) / 89.3 (OOD) on those and 86.2 / 86.1 on the others. The differences (5.1 and 3.2
    points) are within 1.5 standard errors. The rule "pick the option with the length" alone gets 58.4 / 53.9.
+   This does **not** mean that length is unimportant: the model also computes the length of each option (e.g. every
+   30 minutes for one week = 336), and this rule does not cover that. See "What this means for Extension A".
 2. **All 19 invalid answers (3 ID, 16 OOD) are runaway answers** that repeat themselves until the token limit. None
    has an `<answer>` tag.
 3. **Long prompts work at 16,384:** the 24 ID / 85 OOD prompts above 4,096 tokens reach 87.5 / 84.3. Those groups are
@@ -57,9 +59,23 @@ our reading on 39 of the 40; for OOD 466 we read "length" and the script says "v
 
 ## What this means for Extension A
 
-E2 removes the values but keeps the sentence with the series length, so the length step still works there. If TimeOmni
-relies on that step, Task 1 should stay clearly above chance at level `none`, near the length rule (58.4 / 53.9). This
-is the P2-02 hypothesis, to be tested with the E2 runs.
+E2 removes the values but keeps the sentence with the series length. First E2 results for TimeOmni-1-7B (26 Dec, the
+same 75 questions per split, accuracy over all questions):
+
+| Task 1 | all values (E0) | `half` | `none` |
+|---|---|---|---|
+| ID | 90.7 | 92.0 | 94.7 |
+| OOD | 78.7 | 81.3 | 84.0 |
+
+- **We see no drop without any values.** The changes at `none` (+4.0 and +5.3 points) may be chance: both 95 % intervals
+  include 0.
+- **The P2-02 hypothesis was only half right.** The score stays well above chance, as expected, but it is far higher than
+  the length rule (58.4 / 53.9).
+- **Likely reason: the stated length.** In 125 of the 150 answers at `none`, the model keeps only one option after its
+  length step, and 118 of those are correct (counted by a one-off script).
+- Other causes, such as remembered questions, are not ruled out. A run without the length sentence would test this.
+
+The full E2 analysis (Tasks 2 and 4, Qwen) follows in P2-05.
 
 ## Limits
 
