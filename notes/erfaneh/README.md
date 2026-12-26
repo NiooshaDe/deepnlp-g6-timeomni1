@@ -11,5 +11,8 @@ Tables are Markdown (`.md`). Data files (`.csv`, `.json`…) are blocked: result
 
 ## Notes
 
-- [stratified-sample.md](stratified-sample.md) — P3-01 shared stratified sample (`75 × 4 tasks × 2 splits = 600`, `seed = 42`): design, implementation, and workflow diagram (`assets/stratified-sampling.svg`).
-- [p3-02-task3-tables.md](p3-02-task3-tables.md) — P3-02 Task 3 (Event-Aware Forecasting) reproduction tables (**partial**: `TimeOmni-1-7B` ID & OOD complete; `Qwen2.5-7B-Instruct` pending; counts, metrics, and question IDs only).
+- [task3-test-set.md](task3-test-set.md) — `ALL-01` Task 3 (Event-Aware Forecasting) onboarding notes, dataset statistics, and hypotheses.
+- [stratified-sample.md](stratified-sample.md) — `P3-01` shared stratified sample (`75 × 4 tasks × 2 splits = 600`, `seed = 42`): design, implementation, and workflow diagram (`assets/stratified-sampling.svg`).
+- [p3-02-task3-analysis.md](p3-02-task3-analysis.md) and [p3-02-task3-tables.md](p3-02-task3-tables.md) — `P3-02` Task 3 (Event-Aware Forecasting) reproduction analysis and generated tables (**partial**: `TimeOmni-1-7B` ID & OOD complete; `Qwen2.5-7B-Instruct` pending; counts, metrics, and question IDs only).
+- [e3-remove-context.md](e3-remove-context.md) — `P3-03` Extension A context-removal transform (`E3`, `no_context`): approved per-task rules, scientific hypotheses, methodological clarifications, and deterministic unit tracking.
+- [chatts-feasibility.md](chatts-feasibility.md) and [e7-benchmark-selection.md](e7-benchmark-selection.md) — `P3-05` Extension B feasibility audit and E7 benchmark selection notes.
