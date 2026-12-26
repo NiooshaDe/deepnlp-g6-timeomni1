@@ -256,6 +256,20 @@ def std_error(pct: float | None, n: int) -> float | None:
     return 100 * math.sqrt(p * (1 - p) / n)
 
 
+def wilson_interval(correct: int, n: int) -> tuple[float, float] | None:
+    """95 % Wilson interval, in percent, of ``correct`` out of ``n``.
+
+    Unlike the standard error it does not shrink to zero at 0 % or 100 % in a small group.
+    """
+    if n <= 0:
+        return None
+    z = 1.959964
+    p, z2 = correct / n, z * z
+    centre = (p + z2 / (2 * n)) / (1 + z2 / n)
+    half = z / (1 + z2 / n) * math.sqrt(p * (1 - p) / n + z2 / (4 * n * n))
+    return 100 * max(0.0, centre - half), 100 * min(1.0, centre + half)
+
+
 def _num(x: float | None, fmt: str = ".1f") -> str:
     return NONE if x is None else format(x, fmt)
 
@@ -314,9 +328,10 @@ def section_scores(runs: Mapping[tuple[str, str], Run | None], cfg: ExperimentCo
         + "\n".join(lines)
         + "\n\nSE: binomial standard error of our accuracy on valid answers, "
         "100·√(p(1−p)/valid), in points; the paper value is taken as exact. A gap beyond about "
-        "±2 SE is more than sampling noise alone explains. Success rate = valid / answered "
-        "(upstream `get_score.py`); acc (all) counts every official question. Batch size and "
-        "minutes come from `run.json`; it records no vLLM version.\n"
+        "±2 SE is more than the choice of questions alone explains. The SE does not "
+        "measure how much a repeated run on the same questions would vary. Success rate = valid / "
+        "answered (upstream `get_score.py`); acc (all) counts every official question. Batch size "
+        "and minutes come from `run.json`; it records no vLLM version.\n"
     )
 
 
@@ -473,19 +488,19 @@ ALL = "(all)"
 
 
 def domain_headers(models: Sequence[str]) -> list[str]:
-    cols = ("valid", "acc ± SE", "success rate")
+    cols = ("valid", "acc [95 % CI]", "success rate")
     return ["split", "domain", "n", "with a length option"] + [
         f"{m}: {c}" for m in models for c in cols
     ]
 
 
 def group_cells(run: Run | None, keep: Callable[[Answer], bool]) -> list[str]:
-    """valid, accuracy ± SE and success rate of one run on the answers ``keep`` selects."""
+    """valid, accuracy [Wilson interval], success rate of one run on what ``keep`` selects."""
     if run is None:
         return [NONE] * 3
     s = summarise(a.cls for a in run.answers if keep(a))
-    acc, se = s["acc_valid"], std_error(s["acc_valid"], s["valid"])
-    both = NONE if acc is None or se is None else f"{acc:.1f} ± {se:.1f}"
+    acc, ci = s["acc_valid"], wilson_interval(s["correct"], s["valid"])
+    both = NONE if acc is None or ci is None else f"{acc:.1f} [{ci[0]:.1f}, {ci[1]:.1f}]"
     return [str(s["valid"]), both, _num(s["success_rate"])]
 
 
@@ -520,9 +535,10 @@ def section_domains(
     return (
         "## 3. By domain\n\n"
         + _md_table(domain_headers(cfg.model.names), rows)
-        + "\n\nDescriptive only: some domains are small (SE = binomial standard error of the "
-        "accuracy on valid answers). *with a length option*: share of the questions where at "
-        f"least one option states the series length (table 2). The {ALL} rows repeat table 1.\n"
+        + "\n\nDescriptive only: some domains are small (95 % CI = Wilson interval of the "
+        "accuracy on valid answers, also in table 4). *with a length option*: share of the "
+        f"questions where at least one option states the series length (table 2). "
+        f"The {ALL} rows repeat table 1.\n"
     )
 
 

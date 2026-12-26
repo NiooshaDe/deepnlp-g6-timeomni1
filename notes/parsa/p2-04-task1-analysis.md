@@ -11,8 +11,9 @@ folders in `outputs/E0_reproduction/`). **The Qwen2.5-7B-Instruct rows are open*
 | ID | 200 | 88.8 ± 2.2 | 90.7 | -1.9 | 98.5 | 97.5 |
 | OOD | 899 | 87.7 ± 1.1 | 87.7 | -0.0 | 98.2 | 98.3 |
 
-± is one standard error. **We reproduce Task 1:** the ID gap is smaller than one standard error, and there is no OOD
-gap. Our letters agree with upstream's `reward` on all 1,099 answers.
+± is one standard error. It covers the choice of questions, not how much a repeated run would vary. **We reproduce
+Task 1:** the ID gap is smaller than one standard error, and there is no OOD gap. Our letters
+agree with upstream's `reward` on all 1,099 answers.
 
 Known differences from the paper's setup: vLLM 0.35.0 on a Colab L4, `max_model_len` 16,384 (the paper does not
 state its limit), and batch size 8 for ID but 32 for OOD. With gaps this small, we can't see an effect of any of them.
@@ -29,7 +30,7 @@ state its limit), and batch size 8 for ID but 32 for OOD. With gaps this small, 
 3. **Long prompts work at 16,384:** the 24 ID / 85 OOD prompts above 4,096 tokens reach 87.5 / 84.3. Those groups are
    small. At 4,096 they could not run at all.
 4. **Domains:** ID goes from 76.9 (Technological, n = 13) to 100, OOD only from 86.8 to 89.3. The ID groups are too
-   small for conclusions.
+   small for conclusions: 100 % on 30 questions still has a 95 % Wilson interval from 88.6 to 100.
 5. **5 valid answers can never be correct** (2 ID, 3 OOD) because they are not one letter, e.g. two options. Upstream
    counts them as valid and wrong, and so do we.
 
@@ -60,15 +61,31 @@ our reading on 39 of the 40; for OOD 466 we read "length" and the script says "v
 ## What this means for Extension A
 
 E2 removes the values but keeps the sentence with the series length. First E2 results for TimeOmni-1-7B (26 Dec, the
-same 75 questions per split, accuracy over all questions):
+same 75 questions per split; "all" counts an invalid answer as wrong):
 
-| Task 1 | all values (E0) | `half` | `none` |
-|---|---|---|---|
-| ID | 90.7 | 92.0 | 94.7 |
-| OOD | 78.7 | 81.3 | 84.0 |
+| Task 1 | values | success rate | accuracy (all) | accuracy (valid) |
+|---|---|---|---|---|
+| ID | all (E0) | 97.3 | 90.7 | 93.2 |
+| ID | `half` | 98.7 | 92.0 | 93.2 |
+| ID | `none` | 100.0 | 94.7 | 94.7 |
+| OOD | all (E0) | 96.0 | 78.7 | 81.9 |
+| OOD | `half` | 98.7 | 81.3 | 82.4 |
+| OOD | `none` | 100.0 | 84.0 | 84.0 |
 
-- **We see no drop without any values.** The changes at `none` (+4.0 and +5.3 points) may be chance: both 95 % intervals
-  include 0.
+Paired change of accuracy (all) against E0 (`t3-stats`: bootstrap with 10,000 resamples, seed 42; exact McNemar test):
+
+| Task 1 | values | change | 95 % CI | right → wrong | wrong → right | McNemar p |
+|---|---|---|---|---|---|---|
+| ID | `half` | +1.3 | [-6.7, +9.3] | 4 | 5 | 1.00 |
+| ID | `none` | +4.0 | [-4.0, +12.0] | 4 | 7 | 0.55 |
+| OOD | `half` | +2.7 | [-6.7, +12.0] | 6 | 8 | 0.79 |
+| OOD | `none` | +5.3 | [-2.7, +13.3] | 3 | 7 | 0.34 |
+
+- **We see no drop without any values.** The small gains may be chance: all four intervals include 0. They also do not
+  prove that the scores are equal: a drop of about 4 (ID) or 3 (OOD) points at `none` is still possible.
+- **Part of the gain is validity, not accuracy.** At `none` every answer is valid. On the questions that are valid in both
+  runs, the model gets 68 → 69 of 73 (ID) and 59 → 61 of 72 (OOD). The other 2 extra correct answers per split come from
+  questions that were invalid in E0.
 - **The P2-02 hypothesis was only half right.** The score stays well above chance, as expected, but it is far higher than
   the length rule (58.4 / 53.9).
 - **Likely reason: the stated length.** In 125 of the 150 answers at `none`, the model keeps only one option after its

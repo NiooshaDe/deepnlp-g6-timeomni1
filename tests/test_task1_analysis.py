@@ -358,6 +358,13 @@ def test_std_error_is_the_binomial_one():
     assert t1.std_error(50.0, 0) is None
 
 
+def test_wilson_interval_stays_wide_in_small_perfect_groups():
+    assert t1.wilson_interval(30, 30) == pytest.approx((88.649, 100.0), abs=1e-3)
+    assert t1.wilson_interval(0, 30) == pytest.approx((0.0, 11.351), abs=1e-3)
+    assert t1.wilson_interval(10, 13) == pytest.approx((49.74, 91.82), abs=0.01)
+    assert t1.wilson_interval(0, 0) is None
+
+
 @pytest.mark.skipif(not README.is_file(), reason="third_party submodule not checked out")
 @pytest.mark.parametrize("model", ["timeomni-1-7b", "qwen2.5-7b-instruct"])
 def test_paper_values_match_the_upstream_readme(model):
@@ -602,10 +609,10 @@ def test_domain_table(ws):
     assert headers[:4] == ["split", "domain", "n", "with a length option"]
     assert headers[4:] == [
         "timeomni-1-7b: valid",
-        "timeomni-1-7b: acc ± SE",
+        "timeomni-1-7b: acc [95 % CI]",
         "timeomni-1-7b: success rate",
         "qwen2.5-7b-instruct: valid",
-        "qwen2.5-7b-instruct: acc ± SE",
+        "qwen2.5-7b-instruct: acc [95 % CI]",
         "qwen2.5-7b-instruct: success rate",
     ]
     rows = [
@@ -622,11 +629,11 @@ def test_domain_table(ws):
         ("ood", "(all)"),
     ]
     x = by[("id", "X")]
-    assert [x[h] for h in headers[2:7]] == ["3", "2 (66.7 %)", "2", "50.0 ± 35.4", "66.7"]
+    assert [x[h] for h in headers[2:7]] == ["3", "2 (66.7 %)", "2", "50.0 [9.5, 90.5]", "66.7"]
     ab = by[("id", "A\\|B")]
-    assert [ab[h] for h in headers[2:7]] == ["1", "0 (0.0 %)", "1", "100.0 ± 0.0", "100.0"]
+    assert [ab[h] for h in headers[2:7]] == ["1", "0 (0.0 %)", "1", "100.0 [20.7, 100.0]", "100.0"]
     total = by[("id", "(all)")]
-    assert [total[h] for h in headers[2:7]] == ["4", "2 (50.0 %)", "3", "66.7 ± 27.2", "75.0"]
+    assert [total[h] for h in headers[2:7]] == ["4", "2 (50.0 %)", "3", "66.7 [20.8, 93.9]", "75.0"]
     assert {x[h] for h in headers[7:]} == {"–"}  # Qwen not scored yet
     assert [by[("ood", "X")][h] for h in headers[2:5]] == ["1", "1 (100.0 %)", "–"]  # TimeOmni open
 
@@ -704,12 +711,18 @@ def test_prompt_length_tables(ws):
     ]
     got = {r["prompt tokens"]: [r[h] for h in headers[2:7]] for r in rows if r["split"] == "id"}
     assert got == {
-        "≤ 2,048": ["1", "1 (100.0 %)", "1", "100.0 ± 0.0", "100.0"],
-        "2,049–4,096": ["2", "1 (50.0 %)", "2", "50.0 ± 35.4", "100.0"],
+        "≤ 2,048": ["1", "1 (100.0 %)", "1", "100.0 [20.7, 100.0]", "100.0"],
+        "2,049–4,096": ["2", "1 (50.0 %)", "2", "50.0 [9.5, 90.5]", "100.0"],
         "> 4,096": ["1", "0 (0.0 %)", "0", "–", "0.0"],
     }
     ood_long = next(r for r in rows if r["split"] == "ood" and r["prompt tokens"] == "> 4,096")
-    assert [ood_long[h] for h in headers[2:7]] == ["1", "1 (100.0 %)", "1", "100.0 ± 0.0", "100.0"]
+    assert [ood_long[h] for h in headers[2:7]] == [
+        "1",
+        "1 (100.0 %)",
+        "1",
+        "100.0 [20.7, 100.0]",
+        "100.0",
+    ]
     bound = [line for line in part_b.splitlines() if line.startswith(("| id |", "| ood |"))]
     assert bound == [
         "| id | 4 | 1 | 75.0 | 97.5 | 100.0 |",  # 3 of 4 could run
