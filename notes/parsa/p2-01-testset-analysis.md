@@ -61,8 +61,11 @@ Parser: `timeomni_t3.shared.problem_parser` (0 issues on all 4,054 questions).
 
 ## Data quirks (for the report)
 
-- 9 OOD Task 1 questions have multi-line options; in some, an option holds a data-generator
-  description with Python code that reveals the series length (`np.random.normal(…, 60)`).
+- 11 OOD Task 1 questions (0 ID) have an option that runs over several lines (counted by
+  script: a line break inside the option). In 4 (ids 32, 43, 461, 893) it is the same
+  data-generator description with Python code (`np.random.normal(50000, 5000, 60)`). Its 60 is
+  the series length only in id 43, where it is the gold option; in the other 3 it is a wrong
+  option and the series has 52, 52 or 90 values. The other 7 have 4-line options without code.
 - Task 4 note has a template typo (`{{2,4}}`); Task 3 events have typos ("02High temperature").
 - Task 2 option order changes per question; the "not causal" option is A / B / C about equally.
 
