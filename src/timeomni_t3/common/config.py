@@ -52,7 +52,14 @@ class ModelSection:
 @dataclass
 class DataSection:
     benchmark: Literal[
-        "timeomni", "tsaqa", "tsrbench", "chatts", "mmts_bench", "time_mqa", "tsaia", "tsexam_agent"
+        "timeomni",
+        "tsaqa",
+        "tsrbench",
+        "chattime_tsqa",
+        "mmts_bench",
+        "time_mqa",
+        "tsaia",
+        "tsexam_agent",
     ] = "timeomni"
     splits: list[str] = field(default_factory=lambda: ["id", "ood"])
     tasks: list[str] = field(

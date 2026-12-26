@@ -1,0 +1,30 @@
+# E7 – Extension B: ChatTime TSQA (arXiv 2412.11376, HF ChengsenWang/TSQA).
+# Owner: Erfaneh (P3-05 – P3-07). 360 sampled questions (36 strata × 10), both models:
+#   convert:    t3-convert --config configs/e7_chattime_tsqa.yaml   (sample, few-shot, ids)
+#   zero-shot:  this file as is
+#   few-shot:   --set condition.name=few_shot
+#   no numbers: --set condition.name=no_numbers --set condition.level=none  (after t3-transform)
+# Decisions and counts: notes/erfaneh/p3-06-chattime-tsqa-counts.md.
+# Test run first: --set inference.limit=20
+experiment:
+  id: E7
+  name: chattime_tsqa
+  seed: 42
+  person: erfaneh
+
+data:
+  benchmark: chattime_tsqa
+  splits: [test]
+  benchmark_sample_size: 360
+  tasks: [scenario_understanding]  # every converted question uses this name (scorer)
+
+condition:
+  extension: B
+  name: zero_shot
+  level: na
+  few_shot_k: 3
+  few_shot_with_reasoning: false  # ChatTime TSQA has no reasoning traces: answer-only examples
+
+inference:
+  max_model_len: 16384            # team value (#59); also sets too_long drops in t3-convert
+  batch_size: 8
