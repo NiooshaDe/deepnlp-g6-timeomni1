@@ -273,6 +273,44 @@ def test_levels_of_one_split_need_the_same_settings(cfg, label):
         na.load(cfg, allow_missing=True)
 
 
+def _write_qwen(cfg, change: dict | None = None) -> None:
+    """All Qwen runs with batch size 32 in both splits, as planned for the real runs."""
+    settings = {"inference": {"max_model_len": 16384, "batch_size": 32}} | (change or {})
+    for split in na.SPLITS:
+        for level in na.LEVELS:
+            _write_run(cfg, Q, split, level, _gold, settings)
+
+
+def test_models_may_use_another_batch_size(cfg):
+    _write_model(cfg, T)
+    _write_qwen(cfg)
+    text = na.render(na.load(cfg))
+    assert "batch size TimeOmni 8 (ID), 32 (OOD); Qwen 32 (ID), 32 (OOD)" in text
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"inference": {"max_model_len": 4096, "batch_size": 32}},
+        {"decoding": {"temperature": 0.7}},
+        {"upstream_commit": "def"},
+    ],
+)
+def test_models_need_the_same_other_settings(cfg, change):
+    _write_model(cfg, T)
+    _write_qwen(cfg, change)
+    with pytest.raises(na.AnalysisError, match="models used different settings"):
+        na.load(cfg)
+
+
+def test_levels_of_the_second_model_need_the_same_batch_size(cfg):
+    _write_model(cfg, T)
+    _write_qwen(cfg)
+    _write_run(cfg, Q, "id", "none", _gold)  # batch size 8, like TimeOmni
+    with pytest.raises(na.AnalysisError, match=f"{Q} / id: the levels used different settings"):
+        na.load(cfg)
+
+
 def test_question_file_must_be_the_transform_of_the_official_questions(cfg):
     path = condition_question_path(na.level_config(cfg, "none"), "id")
     write_questions(path, _questions(cfg, "id", "half"))  # the numbers are still there
@@ -414,7 +452,7 @@ def test_file_has_every_table_and_no_question_or_model_text(cfg, tmp_path, capsy
     for i, title in enumerate(na.SECTION_TITLES, start=1):
         assert f"## {i}. {title}\n" in text
     assert "Qwen: open" in text  # the gap is visible in the file
-    assert "batch size 8 (ID), 32 (OOD)" in text
+    assert "batch size TimeOmni 8 (ID), 32 (OOD)" in text
     assert "SYNTHETIC" not in text and "MODEL OUTPUT" not in text
     assert na.main([*args, "--allow-missing"]) == 0
     assert out.read_text(encoding="utf-8") == text  # same input, same file

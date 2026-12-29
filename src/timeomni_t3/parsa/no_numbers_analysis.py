@@ -16,9 +16,10 @@ Rules:
 
 :func:`load` refuses runs that can't be compared: a wrong label in ``run.json``, another question
 file (SHA-256), a question file that is not the ``t3-transform`` output of the official questions,
-missing or changed questions, a reward that disagrees with the answer letter, or levels of one
-split that used different settings. ID and OOD may differ (batch size 8 and 32): they are never
-compared with each other.
+missing or changed questions, a reward that disagrees with the answer letter, or different
+settings. The levels of one model and split must have used exactly the same settings; between the
+models only the batch size may differ (ID: TimeOmni 8, Qwen 32 planned), and the file names it.
+ID and OOD may differ: they are never compared with each other.
 
 Run: ``python -m timeomni_t3.parsa.no_numbers_analysis [--allow-missing]``. A model without any
 run is an error; with ``--allow-missing`` it is left out and named "open" in the file.
@@ -209,15 +210,24 @@ def load(cfg: ExperimentConfig, *, allow_missing: bool = False) -> Data:
             sources = _sources(cfg, split, scores_path(cfg, models[0], split, "original"))
             ids = list(sources["half"].questions)
             data.questions[split] = {i: sources["original"].questions[i] for i in ids}
-            used = set()
+            shared = set()
             for model in models:
+                used = set()
                 for level in LEVELS:
                     run, items = _load_run(cfg, model, split, level, sources[level])
                     data.runs[model, split, level] = {i: items[i] for i in ids}
                     data.settings[model, split, level] = run
                     used.add(json.dumps([run.inference, run.decoding, run.upstream_commit]))
-            if len(used) > 1:
-                raise AnalysisError(f"{split}: the runs used different settings: {sorted(used)}")
+                    other = {k: v for k, v in run.inference.items() if k != "batch_size"}
+                    shared.add(json.dumps([other, run.decoding, run.upstream_commit]))
+                if len(used) > 1:
+                    raise AnalysisError(
+                        f"{model} / {split}: the levels used different settings: {sorted(used)}"
+                    )
+            if len(shared) > 1:
+                raise AnalysisError(
+                    f"{split}: the models used different settings: {sorted(shared)}"
+                )
     except stats.PairingError as e:
         raise AnalysisError(str(e)) from e
     return data
@@ -463,10 +473,14 @@ SECTION_TITLES = tuple(SECTIONS)
 
 def render(data: Data) -> str:
     s = data.cfg.stats
-    batch = {
-        split: data.settings[data.models[0], split, "original"].inference.get("batch_size")
-        for split in SPLITS
-    }
+    batch = "; ".join(
+        f"{LABEL[m]} "
+        + ", ".join(
+            f"{data.settings[m, split, 'original'].inference.get('batch_size')} ({split.upper()})"
+            for split in SPLITS
+        )
+        for m in data.models
+    )
     missing = [f"{LABEL[m]}: open, its runs are missing.\n" for m in MODELS if m not in data.models]
     intro = (
         "# P2-05 · Remove the numbers: tables (generated)\n\n"
@@ -476,8 +490,7 @@ def render(data: Data) -> str:
         "series), `none` (no series). Accuracy in percent, invalid = wrong. Intervals: "
         f"bootstrap, {s.bootstrap_samples:,} resamples, seed {data.cfg.experiment.seed}. The "
         "p-values are not corrected for many tests.\n\n"
-        f"Runs: batch size {batch['id']} (ID), {batch['ood']} (OOD), the same for all levels of "
-        "a split.\n"
+        f"Runs: batch size {batch}, the same for all levels of a split.\n"
     )
     parts = ["\n".join([intro, *missing])]
     for k, (title, section) in enumerate(SECTIONS.items(), start=1):
