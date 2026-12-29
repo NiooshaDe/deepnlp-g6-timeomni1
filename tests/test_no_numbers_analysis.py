@@ -17,6 +17,7 @@ from timeomni_t3.common.paths import condition_question_path, official_question_
 from timeomni_t3.common.records import file_sha256, write_questions
 from timeomni_t3.common.schema import FORECAST_TASK, Question, RunSettings, ScoredItem
 from timeomni_t3.parsa import no_numbers_analysis as na
+from timeomni_t3.parsa import no_numbers_figure as nf
 from timeomni_t3.shared import stats
 from timeomni_t3.shared.remove_numbers import transform
 
@@ -421,3 +422,57 @@ def test_file_has_every_table_and_no_question_or_model_text(cfg, tmp_path, capsy
     _scores(cfg, "id", "half").unlink()
     assert na.main([*args, "--allow-missing"]) == 1
     assert out.read_text(encoding="utf-8") == text  # an error leaves the old file
+
+
+# ---------------------------------------------------------------- the figure
+
+
+def test_figure_shows_the_numbers_of_the_tables(cfg):
+    pytest.importorskip("matplotlib")
+    _write_model(cfg, T, _mixed)
+    _write_model(cfg, Q)
+    data = na.load(cfg)
+    table = {tuple(r[:4]): r for r in na.score_rows(data) if r[1] != "both"}
+    points = nf.points(data)
+    assert {
+        (p.task, p.split, na.LABEL[p.model], p.level): (
+            f"{p.accuracy:.1f} [{p.low:.1f}, {p.high:.1f}]"
+        )
+        for p in points
+    } == {k: r[5] for k, r in table.items()}
+
+    figure = nf.draw(data)
+    assert len(figure.axes) == 2 * 3  # one row per model, one panel per task
+    for k, ax in enumerate(figure.axes):
+        model, task = data.models[k // 3], list(na.TASKS.values())[k % 3]
+        assert ax.get_title() == f"{task}, {na.LABEL[model]}"
+        drawn = {c.get_label(): list(c.lines[0].get_ydata()) for c in ax.containers}
+        assert drawn == {
+            split: pytest.approx(
+                [p.accuracy for p in points if (p.model, p.task, p.split) == (model, task, split)]
+            )
+            for split in ("ID", "OOD")
+        }
+        assert [t.get_text() for t in ax.get_xticklabels()] == list(na.LEVELS)
+        chance = table[task, "ID", na.LABEL[model], "none"][7]
+        assert f"chance {chance}" in [t.get_text() for t in ax.texts]
+        assert ax.get_ylim() == (0, 100)
+    assert [t.get_text() for t in figure.legends[0].get_texts()] == ["ID", "OOD"]
+    assert "n = 4 per point, 95 % intervals" in figure.get_supxlabel()
+
+
+def test_figure_file_is_repeatable_and_clean(cfg, tmp_path, capsys):
+    pytest.importorskip("matplotlib")
+    _write_model(cfg, T, _mixed)
+    out = tmp_path / "figure.svg"
+    args = ["--out", str(out)]
+    for s in _sets(tmp_path):
+        args += ["--set", s]
+    assert nf.main(args) == 1  # Qwen is missing
+    assert "not scored" in capsys.readouterr().err and not out.exists()
+    args.append("--allow-missing")
+    assert nf.main(args) == 0
+    text = out.read_text(encoding="utf-8")
+    assert text.endswith("</svg>\n") and "SYNTHETIC" not in text
+    assert all(line == line.rstrip() for line in text.split("\n"))  # the pre-commit hook
+    assert nf.main(args) == 0 and out.read_text(encoding="utf-8") == text
