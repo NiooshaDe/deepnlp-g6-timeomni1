@@ -188,10 +188,16 @@ def _floats(values: Sequence[Any]) -> list[float]:
 
 
 def series_decimals(values: Sequence[Any]) -> int:
-    """At least 2, enough for 1 % of the standard deviation, at most 6."""
+    """At least 2, enough for 1 % of the standard deviation, at most 6.
+
+    ``math.fsum``, not ``sum``: ``sum`` of floats rounds differently before Python 3.12, so the
+    same series could get other decimals (and the question file another SHA-256).
+    """
     xs = _floats(values)
-    mean = sum(xs) / len(xs)
-    sd = math.sqrt(sum((x - mean) ** 2 for x in xs) / len(xs))
+    if min(xs) == max(xs):  # constant: the mean can be off by one rounding step, so sd > 0
+        return 2
+    mean = math.fsum(xs) / len(xs)
+    sd = math.sqrt(math.fsum((x - mean) ** 2 for x in xs) / len(xs))
     if sd == 0:
         return 2
     return min(6, max(2, math.ceil(-math.log10(sd / 100))))
