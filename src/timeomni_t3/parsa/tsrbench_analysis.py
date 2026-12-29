@@ -320,9 +320,13 @@ def section_scores(data: Data) -> str:
         "questions", "model", "condition", "n", "accuracy [95 % CI]", "success rate",
         "accuracy, valid only", "chance", "most common letter",
     )  # fmt: skip
-    return f'"{ALL}" includes the causal task, so it is not the average we report.\n\n' + md_table(
-        headers, score_rows(data)
+    note = (
+        f'The rows "{ALL}" cover the same questions as `results/results.csv`, including the '
+        "causal task, so they are not the average we report. The `score` in that file is the "
+        'column "accuracy, valid only": it leaves out invalid answers, while our main accuracy '
+        "counts them as wrong.\n\n"
     )
+    return note + md_table(headers, score_rows(data))
 
 
 # ---------------------------------------------------------------- 2. conditions

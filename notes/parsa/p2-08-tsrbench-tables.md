@@ -6,7 +6,7 @@ Runs: batch size 32, `max_model_len` 16384, the same for all six. Accuracy in pe
 
 ## 1. Scores and baselines
 
-"all, as in results.csv" includes the causal task, so it is not the average we report.
+The rows "all, as in results.csv" cover the same questions as `results/results.csv`, including the causal task, so they are not the average we report. The `score` in that file is the column "accuracy, valid only": it leaves out invalid answers, while our main accuracy counts them as wrong.
 
 | questions | model | condition | n | accuracy [95 % CI] | success rate | accuracy, valid only | chance | most common letter |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
