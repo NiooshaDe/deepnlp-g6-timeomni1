@@ -6,7 +6,7 @@ Runs of 26 and 27 Dec 2026. All tables: [`p2-08-tsrbench-tables.md`](p2-08-tsrbe
 
 - **TimeOmni-1-7B and Qwen2.5-7B-Instruct score about the same.** On 8 tasks (311 questions, zero-shot): 30.9 % and 30.5 %.
 - **Both are below a very simple baseline.** Always answering the most common gold letter of each task gives 40.2 %; chance is 26.7 %.
-- **Few-shot helps Qwen** (+9.8 points). For TimeOmni we see no clear gain (+1.7).
+- **Few-shot may help Qwen** (+9.8 points), but 10 of its 23 extra correct answers come from event prediction. Without that task the gain is +6.7 [-1.0, +14.9]. For TimeOmni we see no clear gain (+1.7).
 - **Without the numbers** both lose 4 to 5 points, but 0 is inside both intervals, so a drop is not shown.
 
 ## 2. Setup
@@ -33,7 +33,8 @@ The figure shows the 6 tasks that have all three conditions (234 questions). Its
 | 6 tasks, n = 234 | zero-shot → no numbers | -7.7 [-15.8, +0.4], p = 0.0758 | -3.4 [-10.7, +3.4], p = 0.403 |
 | 6 tasks, n = 234 | zero-shot → few-shot | +1.7 [-5.1, +8.1], p = 0.708 | +9.8 [+2.6, +17.1], p = 0.014 |
 
-- Only Qwen's few-shot gain has an interval without 0. It starts from chance level (26.9 %, chance 27.3 %) and ends at 36.8 %, still below the most common letter (41.9 %). With a Bonferroni correction for these 6 tests its p would be 0.084, so it is a likely effect, not a certain one.
+- Only Qwen's few-shot gain has an interval without 0. It starts from chance level (26.9 %, chance 27.3 %) and ends at 36.8 %, still below the most common letter (41.9 %). With a Bonferroni correction for these 6 tests its p would be 0.084, so the effect is not certain.
+- **Much of this gain is event prediction**, where Qwen's zero-shot answers look like a default letter (section 5). Without that task (n = 195) Qwen goes from 50 to 63 correct answers: +6.7 [-1.0, +14.9], p = 0.13, so a gain is not shown. We made this split after seeing the results.
 - TimeOmni's whole drop without numbers comes from event prediction. On the other 7 tasks it scores 23.9 % with and without the numbers, close to chance (23.4 %). So "no drop" does **not** mean that it can do these tasks without numbers: it does not do them with numbers either.
 
 ## 4. TimeOmni and Qwen
