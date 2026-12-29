@@ -88,7 +88,7 @@ So the invented loads are a possible reason for the low score in OOD. The price 
 
 - **The letter usually follows from the text, but much of the evidence is invented.** All 10 Task 2 answers describe a common rise and peak that the model could not see.
 - **Does the model say that the data is missing?** In Task 1 in 106 of 150 answers, in Task 2 in none.
-- **Reading two hours as a range is not caused by the missing numbers:** for the chosen option we count it 50 times without the series and 49 times with it.
+- **Reading two hours as a range does not need missing numbers.** We count an answer if the calculation of the chosen option also uses the hours between the two listed discharge hours. This happens in 55 of 150 answers with the series (35 ID, 20 OOD) and in 71 without it. The chosen option has such a gap more often without the series (97 against 77 answers); among these answers the share is about the same (73 % and 71 %).
 - In 22 of the 150 Task 1 answers the model's last length check says "no", but it keeps the option (13 right, 9 wrong).
 
 ## 8. Limits
