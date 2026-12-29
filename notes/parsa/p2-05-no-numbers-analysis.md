@@ -73,7 +73,7 @@ So the invented loads are a possible reason for the low score in OOD. The price 
 
 ## 7. Types of errors, and does the reasoning match the answer?
 
-29 wrong answers at `none`, drawn with seed 42 (Task 1: 9, Tasks 2 and 4: 10 each). Each has one main type.
+29 wrong answers at `none`, drawn with seed 42 (Task 1: 9, Tasks 2 and 4: 10 each). Each has one main type, but an answer can have more than one mistake: ID 38 (Task 4) reads two hours as a range and also invents rising loads.
 
 | Task | Main type | n | Questions |
 |---|---|---|---|
@@ -95,7 +95,7 @@ So the invented loads are a possible reason for the low score in OOD. The price 
 
 - **No Qwen.** We can't say yet if these results are special to TimeOmni's training.
 - **Small groups:** 75 questions per task and split. The p-values are not corrected for many tests.
-- **The error types are one pass, made with an AI assistant,** and were not checked by a second person.
+- **The error types are one pass, made with an AI assistant.** Parsa checked 4 of the 29 (ID 132, 241 and 38; OOD 167) and agreed with all 4 labels. The 4 were not drawn at random and the labels were visible, so this is a small check, not a second independent reading.
 - **The counts in sections 5 to 7 are approximate.** They come from simple text rules (scripts not in the repo), and we looked for these patterns after seeing the results.
 - **"Without numbers" is not without any information:** the length, the prices and the options stay in the question.
 
