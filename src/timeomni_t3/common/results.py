@@ -1,8 +1,9 @@
 """The shared results table, ``results/results.csv`` (committed).
 
-Every scored run adds rows here: one per model × condition × level × seed × task × split ×
-metric. The columns are :data:`~timeomni_t3.common.schema.RESULT_COLUMNS`; each row is a
-validated :class:`~timeomni_t3.common.schema.ResultRow`.
+Every scored run adds rows here: one per model × condition × level × seed × task × split,
+with the score on valid answers (``score``) and on all answers (``score_all``). The columns
+are :data:`~timeomni_t3.common.schema.RESULT_COLUMNS`; each row is a validated
+:class:`~timeomni_t3.common.schema.ResultRow`.
 
 Rows are never overwritten silently: appending a row whose key already exists is an error.
 If a run was redone on purpose, delete the old row in the same PR and say why.

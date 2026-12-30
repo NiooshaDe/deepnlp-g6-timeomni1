@@ -100,11 +100,11 @@ The join key is `(split, question_id)`: ids repeat between the ID and OOD files,
 
 ### Results table
 
-`results/results.csv` has one row per model × condition × level × seed × task × split × metric, added by `t3-score` (never by hand; a duplicate key is refused):
+`results/results.csv` has one row per model × condition × level × seed × task × split, added by `t3-score` (never by hand; a duplicate key is refused):
 
-`person, model, benchmark, extension, condition, level, seed, task, split, n, metric, score, success_rate, runtime_min`
+`person, model, benchmark, extension, condition, level, seed, task, split, n, metric, score, score_all, success_rate, runtime_min`
 
-These are the team's agreed columns plus `benchmark` (which question set) and `metric` (`acc_valid`, `mae_valid`, … – accuracy in %, MAE raw; `valid` = on extractable answers only, as in the paper). `success_rate` is in %. Conditions and levels: reproduction `original/na`; A `no_reasoning/none`, `no_numbers/half|none`, `no_context/half|all`, `shuffle_order/p50|p100`; B `zero_shot/na`, `few_shot/na`, `no_numbers/none`.
+These are the team's agreed columns plus `benchmark` (which question set) and `metric` (`acc` = accuracy in %, `mae` = MAE raw). `score` is computed on extractable answers only, as in the paper (upstream `valid_score`); `score_all` on all answers, where an invalid answer counts as wrong or as an all-zeros forecast (upstream `overall_score`). `success_rate` is in %. Conditions and levels: reproduction `original/na`; A `no_reasoning/none`, `no_numbers/half|none`, `no_context/half|all`, `shuffle_order/p50|p100`; B `zero_shot/na`, `few_shot/na`, `no_numbers/none`.
 
 ## Running
 

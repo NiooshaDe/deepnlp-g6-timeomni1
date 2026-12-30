@@ -120,7 +120,6 @@ class StatsSection:
 @dataclass
 class ResultsSection:
     csv: str = "results/results.csv"
-    score: Literal["valid", "overall"] = "valid"  # valid = what the paper reports
 
 
 @dataclass

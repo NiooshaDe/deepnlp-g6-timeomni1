@@ -64,8 +64,9 @@ def result_row_dict() -> dict:
         "task": "causality_discovery",
         "split": "id",
         "n": 800,
-        "metric": "acc_valid",
+        "metric": "acc",
         "score": 69.3,
+        "score_all": 69.2,
         "success_rate": 99.8,
         "runtime_min": 41.5,
     }

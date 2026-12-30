@@ -68,7 +68,7 @@ def test_task_score_counts():
 
 def test_result_row_ok_and_key(result_row_dict):
     r = ResultRow.model_validate(result_row_dict)
-    assert r.key[0] == "nioosha" and r.key[-1] == "acc_valid"
+    assert r.key[0] == "nioosha" and r.key[-1] == "acc"
 
 
 @pytest.mark.parametrize(
@@ -76,8 +76,10 @@ def test_result_row_ok_and_key(result_row_dict):
     [
         ({"extension": "A"}, "not part of extension"),
         ({"level": "half"}, "level"),
-        ({"metric": "mae_valid"}, "does not fit task"),
+        ({"metric": "mae"}, "does not fit task"),
+        ({"metric": "acc_valid"}, "metric"),
         ({"score": 101}, "percent"),
+        ({"score_all": 70.0}, "cannot be above score"),
         ({"split": "test"}, "does not fit benchmark"),
         ({"success_rate": 100.5}, "success_rate"),
         ({"person": "someone"}, "person"),
@@ -90,8 +92,9 @@ def test_result_row_rejects(result_row_dict, change, match):
 
 
 def test_result_row_forecast_uses_mae(result_row_dict):
-    row = {**result_row_dict, "task": "event_aware_forecasting", "metric": "mae_valid"}
-    assert ResultRow.model_validate({**row, "score": 145.53}).score == 145.53
+    row = {**result_row_dict, "task": "event_aware_forecasting", "metric": "mae"}
+    r = ResultRow.model_validate({**row, "score": 145.53, "score_all": 187.0})
+    assert (r.score, r.score_all) == (145.53, 187.0)  # the penalty can only raise the MAE
 
 
 def test_run_settings_identity_ignores_runtime():
