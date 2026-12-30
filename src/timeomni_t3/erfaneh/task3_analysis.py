@@ -22,7 +22,7 @@ import hashlib
 import json
 import math
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +43,7 @@ from timeomni_t3.common.schema import (
 )
 from timeomni_t3.common.upstream import SCORES_FILE
 from timeomni_t3.shared import stats
+from timeomni_t3.shared.problem_parser import parse_text
 
 TASK = FORECAST_TASK
 
@@ -80,12 +81,17 @@ _INLINE_ARITH_RE = re.compile(r"\d\s*[+\-*/]\s*\d[^,\]]*=")
 
 # Task 3 prompt metadata regexes (verified on all 894 official Task 3 questions).
 _HISTORY_RE = re.compile(r"^Over the past (\d+) hours\b")
+_DATE_RE = re.compile(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})")
 _PAST_NONE_RE = re.compile(r"During this time,\s+no significant events took place\.")
 _PAST_SOME_RE = re.compile(r"During this time,\s+the following significant events took place:")
 _FUTURE_NONE_RE = re.compile(r"In the next \d+ hours,\s+no significant events are scheduled\.")
 _FUTURE_SOME_RE = re.compile(r"In the next \d+ hours,\s+the following events are scheduled:")
 
 EVENT_GROUPS: tuple[str, ...] = ("both", "future_only", "past_only", "neither")
+OVERLAP_CLUSTER_K = 24
+PHASE_MIN_R_FIRST = 0.5
+PHASE_MIN_R_MARGIN = 0.2
+_BOOTSTRAP_CHUNK = 1000
 
 
 class AnalysisError(ValueError):
@@ -120,6 +126,11 @@ class Answer:
     horizon_hours: int
     event_presence: str
     gold_mean: float
+    target_day: str | None = None
+    history_values: tuple[float, ...] = ()
+    gold_values: tuple[float, ...] = ()
+    seasonal_naive_pred: tuple[float, ...] | None = None
+    seasonal_naive_mae: float | None = None
 
     @property
     def cls(self) -> str:
@@ -151,6 +162,59 @@ def extract_history_hours(problem: str) -> int | None:
     """Return the stated historical window length in hours, or ``None`` if absent."""
     m = _HISTORY_RE.match(problem)
     return int(m.group(1)) if m else None
+
+
+def extract_target_day(problem: str) -> str | None:
+    """Return normalized ``YYYY-MM-DD`` target start date from the forecasting instruction."""
+    lines = [ln.strip() for ln in problem.splitlines() if ln.strip()]
+    if not lines:
+        return None
+    m = _DATE_RE.search(lines[-1])
+    if not m:
+        return None
+    year, month, day = (int(g) for g in m.groups())
+    return f"{year:04d}-{month:02d}-{day:02d}"
+
+
+def extract_history_values(problem: str) -> tuple[float, ...]:
+    """Extract the numerical historical series from ``problem`` via the shared parser."""
+    parsed = parse_text(problem, choice=False)
+    if not parsed.series:
+        return ()
+    return parsed.series[0].values
+
+
+def seasonal_naive_forecast(history: Sequence[float], horizon: int) -> tuple[float, ...] | None:
+    """Return the 24h seasonal-naive forecast ("same hours yesterday") for ``horizon`` <= 24.
+
+    History ends at ``t0 - 1h`` and target covers ``t0 .. t0 + horizon - 1h``, so the same
+    clock hours 24 hours earlier are ``history[-24 : len(history) - 24 + horizon]``:
+    ``history[-24:-12]`` for 12h targets (12:00–23:00) and ``history[-24:]`` for 24h targets.
+    """
+    if horizon <= 0 or horizon > 24 or len(history) < 24:
+        return None
+    start = len(history) - 24
+    return tuple(float(x) for x in history[start : start + horizon])
+
+
+def pearson_r(a: Sequence[float], b: Sequence[float]) -> float:
+    """Pearson correlation coefficient, returning ``0.0`` when either sequence has zero variance."""
+    x = np.asarray(a, dtype=float)
+    y = np.asarray(b, dtype=float)
+    if len(x) < 2 or len(x) != len(y):
+        return 0.0
+    if float(np.std(x)) == 0.0 or float(np.std(y)) == 0.0:
+        return 0.0
+    return float(np.corrcoef(x, y)[0, 1])
+
+
+def is_half_day_phase_shifted(seq: Sequence[float], history: Sequence[float]) -> bool:
+    """Check the OOD half-day phase-alignment rule: ``r_first > r_last + 0.2 and r_first > 0.5``."""
+    if len(seq) != 24 or len(history) < 48:
+        return False
+    r_first = pearson_r(seq, history[:24])
+    r_last = pearson_r(seq, history[-24:])
+    return r_first > r_last + PHASE_MIN_R_MARGIN and r_first > PHASE_MIN_R_FIRST
 
 
 def classify_event_presence(problem: str) -> str:
@@ -351,6 +415,14 @@ def _build_answer(q: Question, item: ScoredItem | None, run_dir: Path) -> Answer
                 f"{run_dir}: {q.question_id}: upstream reward mismatch "
                 f"(expected {ev.upstream_reward}, got {item.reward})"
             )
+    history_vals = extract_history_values(q.problem)
+    gold_vals = tuple(parse_series(q.response))
+    sn_pred = seasonal_naive_forecast(history_vals, ev.gt_len)
+    sn_mae = (
+        float(np.mean(np.abs(np.asarray(sn_pred, dtype=float) - np.asarray(gold_vals))))
+        if sn_pred is not None
+        else None
+    )
     return Answer(
         question=q,
         item=item,
@@ -360,6 +432,11 @@ def _build_answer(q: Question, item: ScoredItem | None, run_dir: Path) -> Answer
         horizon_hours=ev.gt_len,
         event_presence=classify_event_presence(q.problem),
         gold_mean=stats.invalid_penalty(q.response),
+        target_day=extract_target_day(q.problem),
+        history_values=history_vals,
+        gold_values=gold_vals,
+        seasonal_naive_pred=sn_pred,
+        seasonal_naive_mae=sn_mae,
     )
 
 
@@ -642,6 +719,349 @@ def poor_sample(
     return selected
 
 
+def cluster_bootstrap_ci(
+    values_by_cluster: Sequence[Sequence[float]],
+    *,
+    n: int = 10000,
+    level: float = 0.95,
+    seed: int = 42,
+) -> tuple[float, float, float]:
+    """Question-weighted cluster bootstrap CI: ``(mean, low, high)``.
+
+    Resamples ``C`` clusters with replacement ``n`` times and computes the pooled question-level
+    mean ``sum(cluster_sums) / sum(cluster_sizes)`` on each draw so the estimand matches per-item
+    MAE rather than an unweighted average of cluster means.
+    """
+    non_empty = [vs for vs in values_by_cluster if len(vs) > 0]
+    if not non_empty:
+        raise ValueError("no clusters to resample")
+    if not 0 < level < 1:
+        raise ValueError(f"level must be between 0 and 1, got {level}")
+    if n < 1:
+        raise ValueError(f"n must be at least 1, got {n}")
+    c_sums = np.array([float(np.sum(vs)) for vs in non_empty], dtype=float)
+    c_lens = np.array([len(vs) for vs in non_empty], dtype=float)
+    m = len(non_empty)
+    rng = np.random.default_rng(seed)
+    means = np.empty(n, dtype=float)
+    for start in range(0, n, _BOOTSTRAP_CHUNK):
+        k = min(_BOOTSTRAP_CHUNK, n - start)
+        idx = rng.integers(0, m, size=(k, m))
+        means[start : start + k] = c_sums[idx].sum(axis=1) / c_lens[idx].sum(axis=1)
+    tail = (1.0 - level) / 2.0
+    lo, hi = np.quantile(means, [tail, 1.0 - tail])
+    point = float(c_sums.sum() / c_lens.sum())
+    return point, float(lo), float(hi)
+
+
+def assign_clusters(
+    answers: Sequence[Answer],
+    split: str,
+    *,
+    overlap_k: int = OVERLAP_CLUSTER_K,
+) -> list[list[int]]:
+    """Group dependent Task 3 answers into deterministic clusters (indices into ``answers``).
+
+    * ``id``: groups sharing the same target calendar date (``YYYY-MM-DD``; 43 target days on the
+      official ID split). Falls back to ``question_id`` if a synthetic prompt has no date.
+    * ``ood``: connected components sharing any contiguous ``overlap_k``-value window across the
+      combined ``history + gold`` hourly sequence (94 groups on the 400 valid OOD forecasts; 82 on
+      all 476 official OOD forecasts).
+    """
+    if not answers:
+        return []
+    if split == "id":
+        by_day: dict[str, list[int]] = defaultdict(list)
+        for i, a in enumerate(answers):
+            key = a.target_day if a.target_day is not None else a.question.question_id
+            by_day[key].append(i)
+        return [by_day[k] for k in sorted(by_day)]
+
+    n = len(answers)
+    parent = list(range(n))
+
+    def _find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def _union(u: int, v: int) -> None:
+        ru, rv = _find(u), _find(v)
+        if ru != rv:
+            parent[rv] = ru
+
+    seen: dict[tuple[float, ...], int] = {}
+    for i, a in enumerate(answers):
+        traj = a.history_values + a.gold_values
+        if len(traj) < overlap_k:
+            continue
+        for j in range(len(traj) - overlap_k + 1):
+            gram = traj[j : j + overlap_k]
+            prev = seen.get(gram)
+            if prev is not None:
+                _union(i, prev)
+            else:
+                seen[gram] = i
+
+    groups: dict[int, list[int]] = defaultdict(list)
+    for i in range(n):
+        groups[_find(i)].append(i)
+    return sorted(
+        groups.values(),
+        key=lambda grp: min(answers[i].question.question_id for i in grp),
+    )
+
+
+def _width_ratio(
+    cluster_ci: Sequence[float] | None, item_ci: Sequence[float] | None
+) -> float | None:
+    if cluster_ci is None or item_ci is None:
+        return None
+    item_w = item_ci[1] - item_ci[0]
+    if item_w <= 0.0:
+        return None
+    return (cluster_ci[1] - cluster_ci[0]) / item_w
+
+
+def clustered_uncertainty(
+    answers: Sequence[Answer],
+    *,
+    split: str,
+    summary: dict[str, Any],
+    bootstrap_samples: int = 10000,
+    ci_level: float = 0.95,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Compute clustered bootstrap CIs alongside preserved item-level CIs."""
+    rule = (
+        "target calendar day (YYYY-MM-DD)"
+        if split == "id"
+        else f"shared {OVERLAP_CLUSTER_K}-consecutive-value window (history + gold)"
+    )
+    valid = [a for a in answers if a.cls == "valid"]
+    answered = [a for a in answers if a.cls != "missing"]
+
+    valid_clusters = assign_clusters(valid, split)
+    answered_clusters = assign_clusters(answered, split)
+
+    valid_cl_ci: list[float] | None = None
+    if valid_clusters:
+        _, vlo, vhi = cluster_bootstrap_ci(
+            [[valid[i].eval.upstream_reward for i in g] for g in valid_clusters],
+            n=bootstrap_samples,
+            level=ci_level,
+            seed=seed,
+        )
+        valid_cl_ci = [vlo, vhi]
+
+    overall_cl_ci: list[float] | None = None
+    if answered_clusters:
+        _, olo, ohi = cluster_bootstrap_ci(
+            [[answered[i].eval.corrected_error for i in g] for g in answered_clusters],
+            n=bootstrap_samples,
+            level=ci_level,
+            seed=seed,
+        )
+        overall_cl_ci = [olo, ohi]
+
+    return {
+        "cluster_rule": rule,
+        "n_clusters_valid": len(valid_clusters),
+        "n_clusters_answered": len(answered_clusters),
+        "valid_mae_item_ci": summary["valid_mae_ci"],
+        "valid_mae_cluster_ci": valid_cl_ci,
+        "valid_ci_width_ratio": _width_ratio(valid_cl_ci, summary["valid_mae_ci"]),
+        "corrected_overall_mae_item_ci": summary["corrected_overall_mae_ci"],
+        "corrected_overall_mae_cluster_ci": overall_cl_ci,
+        "overall_ci_width_ratio": _width_ratio(overall_cl_ci, summary["corrected_overall_mae_ci"]),
+    }
+
+
+def _baseline_slice(
+    subset: Sequence[Answer],
+    *,
+    split: str,
+    use_corrected: bool,
+    bootstrap_samples: int,
+    ci_level: float,
+    seed: int,
+) -> dict[str, Any]:
+    if not subset:
+        return {
+            "n": 0,
+            "n_clusters": 0,
+            "model_mae": None,
+            "baseline_mae": None,
+            "baseline_item_ci": None,
+            "baseline_cluster_ci": None,
+            "diff_mae": None,
+            "diff_item_ci": None,
+            "diff_cluster_ci": None,
+            "model_wins": 0,
+            "ties": 0,
+            "baseline_wins": 0,
+            "model_win_rate_pct": None,
+            "tie_rate_pct": None,
+            "baseline_win_rate_pct": None,
+            "mean_pearson_model": None,
+            "mean_pearson_baseline": None,
+        }
+
+    m_vals = np.array(
+        [a.eval.corrected_error if use_corrected else a.eval.upstream_reward for a in subset],
+        dtype=float,
+    )
+    b_vals = np.array([float(a.seasonal_naive_mae or 0.0) for a in subset], dtype=float)
+    diffs = m_vals - b_vals
+
+    b_mean, b_lo, b_hi = stats.mean_ci(b_vals, n=bootstrap_samples, level=ci_level, seed=seed)
+    d_mean, d_lo, d_hi = stats.mean_ci(diffs, n=bootstrap_samples, level=ci_level, seed=seed)
+
+    clusters = assign_clusters(subset, split)
+    _, bc_lo, bc_hi = cluster_bootstrap_ci(
+        [[float(b_vals[i]) for i in g] for g in clusters],
+        n=bootstrap_samples,
+        level=ci_level,
+        seed=seed,
+    )
+    _, dc_lo, dc_hi = cluster_bootstrap_ci(
+        [[float(diffs[i]) for i in g] for g in clusters],
+        n=bootstrap_samples,
+        level=ci_level,
+        seed=seed,
+    )
+
+    ties = int(
+        sum(
+            math.isclose(float(m), float(b), rel_tol=1e-9, abs_tol=1e-9)
+            for m, b in zip(m_vals, b_vals, strict=True)
+        )
+    )
+    m_wins = int(
+        sum(
+            not math.isclose(float(m), float(b), rel_tol=1e-9, abs_tol=1e-9) and float(m) < float(b)
+            for m, b in zip(m_vals, b_vals, strict=True)
+        )
+    )
+    b_wins = int(len(subset) - m_wins - ties)
+
+    mean_r_model: float | None = None
+    mean_r_base: float | None = None
+    if not use_corrected:
+        mean_r_model = float(
+            np.mean([pearson_r(a.eval.pred_values or (), a.gold_values) for a in subset])
+        )
+        mean_r_base = float(
+            np.mean([pearson_r(a.seasonal_naive_pred or (), a.gold_values) for a in subset])
+        )
+
+    n = len(subset)
+    return {
+        "n": n,
+        "n_clusters": len(clusters),
+        "model_mae": float(m_vals.mean()),
+        "baseline_mae": b_mean,
+        "baseline_item_ci": [b_lo, b_hi],
+        "baseline_cluster_ci": [bc_lo, bc_hi],
+        "diff_mae": d_mean,
+        "diff_item_ci": [d_lo, d_hi],
+        "diff_cluster_ci": [dc_lo, dc_hi],
+        "model_wins": m_wins,
+        "ties": ties,
+        "baseline_wins": b_wins,
+        "model_win_rate_pct": 100.0 * m_wins / n,
+        "tie_rate_pct": 100.0 * ties / n,
+        "baseline_win_rate_pct": 100.0 * b_wins / n,
+        "mean_pearson_model": mean_r_model,
+        "mean_pearson_baseline": mean_r_base,
+    }
+
+
+def seasonal_naive_comparison(
+    answers: Sequence[Answer],
+    *,
+    split: str,
+    bootstrap_samples: int = 10000,
+    ci_level: float = 0.95,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Compare the model against the 24h seasonal-naive baseline on identical question sets."""
+    mutually_valid = [a for a in answers if a.cls == "valid" and a.seasonal_naive_mae is not None]
+    all_answered = [a for a in answers if a.cls != "missing" and a.seasonal_naive_mae is not None]
+    return {
+        "mutually_valid": _baseline_slice(
+            mutually_valid,
+            split=split,
+            use_corrected=False,
+            bootstrap_samples=bootstrap_samples,
+            ci_level=ci_level,
+            seed=seed,
+        ),
+        "all_answered": _baseline_slice(
+            all_answered,
+            split=split,
+            use_corrected=True,
+            bootstrap_samples=bootstrap_samples,
+            ci_level=ci_level,
+            seed=seed,
+        ),
+    }
+
+
+def phase_alignment_diagnostic(answers: Sequence[Answer]) -> dict[str, Any]:
+    """Reproducible half-day phase-alignment diagnostic for 24h half-day-offset histories.
+
+    Applies to valid forecasts where ``horizon == 24`` and ``len(history) >= 48`` with
+    ``len(history) % 24 == 12`` (e.g., OOD ``H60->T24`` where ``history[:24]`` starts at 12:00
+    and ``history[-24:]`` starts at 00:00). Flags sequences satisfying
+    ``r_first > r_last + 0.2 and r_first > 0.5`` for both model predictions and gold targets.
+    """
+    eligible = [
+        a
+        for a in answers
+        if a.cls == "valid"
+        and a.horizon_hours == 24
+        and len(a.history_values) >= 48
+        and len(a.history_values) % 24 == 12
+    ]
+    n = len(eligible)
+    criterion = f"r_first > r_last + {PHASE_MIN_R_MARGIN} and r_first > {PHASE_MIN_R_FIRST}"
+    if n == 0:
+        return {
+            "applicable": False,
+            "criterion": criterion,
+            "n_evaluated": 0,
+            "model_flagged": 0,
+            "model_flagged_pct": None,
+            "gold_flagged": 0,
+            "gold_flagged_pct": None,
+            "mean_r_model_vs_gold": None,
+            "mean_r_sn24_vs_gold": None,
+        }
+    model_flagged = sum(
+        is_half_day_phase_shifted(a.eval.pred_values or (), a.history_values) for a in eligible
+    )
+    gold_flagged = sum(is_half_day_phase_shifted(a.gold_values, a.history_values) for a in eligible)
+    mean_r_model = float(
+        np.mean([pearson_r(a.eval.pred_values or (), a.gold_values) for a in eligible])
+    )
+    mean_r_sn24 = float(
+        np.mean([pearson_r(a.seasonal_naive_pred or (), a.gold_values) for a in eligible])
+    )
+    return {
+        "applicable": True,
+        "criterion": criterion,
+        "n_evaluated": n,
+        "model_flagged": model_flagged,
+        "model_flagged_pct": 100.0 * model_flagged / n,
+        "gold_flagged": gold_flagged,
+        "gold_flagged_pct": 100.0 * gold_flagged / n,
+        "mean_r_model_vs_gold": mean_r_model,
+        "mean_r_sn24_vs_gold": mean_r_sn24,
+    }
+
+
 def _build_run_record(
     run: LoadedRun, *, bootstrap_samples: int, ci_level: float, seed: int
 ) -> dict[str, Any]:
@@ -661,6 +1081,9 @@ def _build_run_record(
             "delta_mae": None,
             "delta_success_rate_pp": None,
             "summary": None,
+            "clustered_ci": None,
+            "seasonal_naive": None,
+            "phase_alignment": None,
             "invalid_details": None,
             "by_domain": {},
             "by_horizon": {},
@@ -685,6 +1108,22 @@ def _build_run_record(
         ),
         "runtime_min": run.run_settings.runtime_min if run.run_settings else None,
         "summary": s,
+        "clustered_ci": clustered_uncertainty(
+            run.answers,
+            split=run.split,
+            summary=s,
+            bootstrap_samples=bootstrap_samples,
+            ci_level=ci_level,
+            seed=seed,
+        ),
+        "seasonal_naive": seasonal_naive_comparison(
+            run.answers,
+            split=run.split,
+            bootstrap_samples=bootstrap_samples,
+            ci_level=ci_level,
+            seed=seed,
+        ),
+        "phase_alignment": phase_alignment_diagnostic(run.answers),
         "invalid_details": invalid_details(run.answers),
         "by_domain": breakdown(
             run.answers, "domain", bootstrap_samples=bootstrap_samples, ci_level=ci_level, seed=seed
@@ -713,16 +1152,14 @@ def _build_run_record(
     }
 
 
-def analyse(
+def compute_analysis(
     cfg: ExperimentConfig,
     *,
-    out: Path,
-    tables_out: Path | None = None,
     allow_pending: bool = False,
     allow_missing: bool = False,
     k: int = 30,
-) -> Path:
-    """Run Task 3 reproduction analysis and write report artifacts (never modifies results CSV)."""
+) -> dict[str, Any]:
+    """Load, validate, and compute the structured Task 3 reproduction analysis dictionary."""
     _check_config(cfg)
     loaded: list[LoadedRun] = []
     for model in cfg.model.names:
@@ -748,7 +1185,7 @@ def analyse(
     ci_level = cfg.stats.ci_level
     seed = cfg.experiment.seed
 
-    result: dict[str, Any] = {
+    return {
         "task": TASK,
         "report_status": "complete" if is_final else "partial",
         "is_final": is_final,
@@ -767,6 +1204,18 @@ def analyse(
         "poor_sample": poor_sample(loaded, k=k, seed=seed),
     }
 
+
+def analyse(
+    cfg: ExperimentConfig,
+    *,
+    out: Path,
+    tables_out: Path | None = None,
+    allow_pending: bool = False,
+    allow_missing: bool = False,
+    k: int = 30,
+) -> Path:
+    """Run Task 3 reproduction analysis and write report artifacts (never modifies results CSV)."""
+    result = compute_analysis(cfg, allow_pending=allow_pending, allow_missing=allow_missing, k=k)
     out.mkdir(parents=True, exist_ok=True)
     atomic_write(out / "task3_analysis.json", json.dumps(result, indent=2) + "\n")
     report_path = out / "task3_analysis.md"
@@ -909,7 +1358,118 @@ def render(result: dict[str, Any], *, include_raw: bool = False) -> str:
 
     lines += [
         "",
-        "## 3. Invalid-answer classification",
+        f"### 2b. Item-level vs clustered bootstrap {level_pct}% CIs",
+        "",
+        (
+            "Question-weighted cluster bootstrap resamples dependent groups with replacement "
+            "(ID: target calendar day; OOD: connected components sharing 24 consecutive values "
+            "across `history + gold`). Item-level CIs are preserved alongside clustered CIs."
+        ),
+        "",
+        (
+            f"| run | cluster rule | valid clusters | valid item {level_pct}% CI "
+            f"| valid cluster {level_pct}% CI | width ratio "
+            f"| overall clusters | overall item {level_pct}% CI "
+            f"| overall cluster {level_pct}% CI | width ratio |"
+        ),
+        "|---|---|---:|---|---|---:|---:|---|---|---:|",
+    ]
+    for name, r in scored_runs:
+        cl = r.get("clustered_ci")
+        if not cl:
+            continue
+        vr = (
+            f"{cl['valid_ci_width_ratio']:.2f}×"
+            if cl["valid_ci_width_ratio"] is not None
+            else "n/a"
+        )
+        or_ = (
+            f"{cl['overall_ci_width_ratio']:.2f}×"
+            if cl["overall_ci_width_ratio"] is not None
+            else "n/a"
+        )
+        lines.append(
+            f"| {name} | {cl['cluster_rule']} | {cl['n_clusters_valid']} "
+            f"| {_ci_str(cl['valid_mae_item_ci'], 2)} | {_ci_str(cl['valid_mae_cluster_ci'], 2)} "
+            f"| {vr} | {cl['n_clusters_answered']} "
+            f"| {_ci_str(cl['corrected_overall_mae_item_ci'], 2)} "
+            f"| {_ci_str(cl['corrected_overall_mae_cluster_ci'], 2)} | {or_} |"
+        )
+
+    lines += [
+        "",
+        '## 3. 24-hour seasonal-naive ("same hours yesterday") baseline comparison',
+        "",
+        (
+            "Baseline predicts the same clock hours 24 hours earlier using only the question's "
+            "historical series (`hist[-24:-12]` for 12h targets; `hist[-24:]` for 24h targets). "
+            "`Δ MAE = model − baseline` (positive favors the baseline). Shown separately for "
+            "mutually valid questions and all answered questions (invalid model answers use the "
+            "all-zeros penalty)."
+        ),
+        "",
+        (
+            f"| run | subset | n | clusters | model MAE | baseline MAE "
+            f"| Δ MAE (model − base) | item {level_pct}% CI | cluster {level_pct}% CI "
+            "| model wins % | ties % | base wins % | mean r (model / base) |"
+        ),
+        "|---|---|---:|---:|---:|---:|---:|---|---|---:|---:|---:|---|",
+    ]
+    for name, r in scored_runs:
+        sn = r.get("seasonal_naive")
+        if not sn:
+            continue
+        for key, label in (("mutually_valid", "mutually valid"), ("all_answered", "all answered")):
+            sl = sn[key]
+            r_txt = (
+                f"{sl['mean_pearson_model']:.2f} / {sl['mean_pearson_baseline']:.2f}"
+                if sl["mean_pearson_model"] is not None and sl["mean_pearson_baseline"] is not None
+                else "–"
+            )
+            lines.append(
+                f"| {name} | {label} | {sl['n']} | {sl['n_clusters']} "
+                f"| {_fmt(sl['model_mae'], 2)} | {_fmt(sl['baseline_mae'], 2)} "
+                f"| {_signed(sl['diff_mae'], 2)} | {_ci_str(sl['diff_item_ci'], 2)} "
+                f"| {_ci_str(sl['diff_cluster_ci'], 2)} | {_fmt(sl['model_win_rate_pct'], 1)} "
+                f"| {_fmt(sl['tie_rate_pct'], 1)} | {_fmt(sl['baseline_win_rate_pct'], 1)} "
+                f"| {r_txt} |"
+            )
+
+    phase_rows = [
+        (name, r["phase_alignment"])
+        for name, r in scored_runs
+        if r.get("phase_alignment") and r["phase_alignment"]["applicable"]
+    ]
+    if phase_rows:
+        lines += [
+            "",
+            "## 4. OOD half-day phase-alignment diagnostic",
+            "",
+            (
+                "Evaluated on valid 24h forecasts whose history is offset by 12 hours (`H = 60h`: "
+                "`hist[:24]` starts at 12:00, `hist[-24:]` starts at 00:00). Flags sequences "
+                "satisfying `r_first > r_last + 0.2 and r_first > 0.5` for both model predictions "
+                "and gold targets (descriptive only, non-causal)."
+            ),
+            "",
+            (
+                "| run | valid evaluated | model flagged (%) | gold flagged (%) "
+                "| mean r (model vs gold) | mean r (24h baseline vs gold) |"
+            ),
+            "|---|---:|---:|---:|---:|---:|",
+        ]
+        for name, pa in phase_rows:
+            m_txt = f"{pa['model_flagged']} ({_fmt(pa['model_flagged_pct'], 1)}%)"
+            g_txt = f"{pa['gold_flagged']} ({_fmt(pa['gold_flagged_pct'], 1)}%)"
+            lines.append(
+                f"| {name} | {pa['n_evaluated']} | {m_txt} | {g_txt} "
+                f"| {_fmt(pa['mean_r_model_vs_gold'], 2)} "
+                f"| {_fmt(pa['mean_r_sn24_vs_gold'], 2)} |"
+            )
+
+    lines += [
+        "",
+        "## 5. Invalid-answer classification",
         "",
         "Mutually exclusive partition of all non-valid official Task 3 questions.",
         "",
@@ -949,10 +1509,10 @@ def render(result: dict[str, Any], *, include_raw: bool = False) -> str:
         lines.append(f"| {name} | {desc} |")
 
     for key, title in (
-        ("by_domain", "4. Breakdown by domain"),
-        ("by_horizon", "5. Breakdown by forecast horizon"),
-        ("by_history_horizon", "6. Breakdown by (history → horizon)"),
-        ("by_event_presence", "7. Breakdown by event presence (past × future)"),
+        ("by_domain", "6. Breakdown by domain"),
+        ("by_horizon", "7. Breakdown by forecast horizon"),
+        ("by_history_horizon", "8. Breakdown by (history → horizon)"),
+        ("by_event_presence", "9. Breakdown by event presence (past × future)"),
     ):
         lines += [
             "",
@@ -976,7 +1536,7 @@ def render(result: dict[str, Any], *, include_raw: bool = False) -> str:
 
     lines += [
         "",
-        f"## 8. Poor valid forecasts for qualitative analysis (seed {result['seed']})",
+        f"## 10. Poor valid forecasts for qualitative analysis (seed {result['seed']})",
         "",
         (
             "Deterministic sample from the upper MAE quartile (top 25% of valid MAE per run), "

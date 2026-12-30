@@ -24,7 +24,35 @@ Upstream `get_score.py` assigns `reward = 0.0` (`is_valid = False`) to empty / `
 | timeomni-1-7b/id | 14.37 [13.49, 15.28] | 11.62 / 26.82 | 27.55 | 15.01 | 0 | +0.00 | 15.01 [14.09, 15.95] | 15.01 |
 | timeomni-1-7b/ood | 146.13 [139.64, 152.83] | 146.85 / 230.22 | 395.56 | 187.00 | 0 | +0.00 | 187.00 [175.95, 198.76] | 187.00 |
 
-## 3. Invalid-answer classification
+### 2b. Item-level vs clustered bootstrap 95% CIs
+
+Question-weighted cluster bootstrap resamples dependent groups with replacement (ID: target calendar day; OOD: connected components sharing 24 consecutive values across `history + gold`). Item-level CIs are preserved alongside clustered CIs.
+
+| run | cluster rule | valid clusters | valid item 95% CI | valid cluster 95% CI | width ratio | overall clusters | overall item 95% CI | overall cluster 95% CI | width ratio |
+|---|---|---:|---|---|---:|---:|---|---|---:|
+| timeomni-1-7b/id | target calendar day (YYYY-MM-DD) | 43 | [13.49, 15.28] | [13.14, 15.74] | 1.46× | 43 | [14.09, 15.95] | [13.83, 16.29] | 1.32× |
+| timeomni-1-7b/ood | shared 24-consecutive-value window (history + gold) | 94 | [139.64, 152.83] | [134.55, 156.91] | 1.70× | 82 | [175.95, 198.76] | [167.67, 205.73] | 1.67× |
+
+## 3. 24-hour seasonal-naive ("same hours yesterday") baseline comparison
+
+Baseline predicts the same clock hours 24 hours earlier using only the question's historical series (`hist[-24:-12]` for 12h targets; `hist[-24:]` for 24h targets). `Δ MAE = model − baseline` (positive favors the baseline). Shown separately for mutually valid questions and all answered questions (invalid model answers use the all-zeros penalty).
+
+| run | subset | n | clusters | model MAE | baseline MAE | Δ MAE (model − base) | item 95% CI | cluster 95% CI | model wins % | ties % | base wins % | mean r (model / base) |
+|---|---|---:|---:|---:|---:|---:|---|---|---:|---:|---:|---|
+| timeomni-1-7b/id | mutually valid | 385 | 43 | 14.37 | 12.01 | +2.35 | [1.67, 3.08] | [1.44, 3.25] | 39.5 | 3.9 | 56.6 | 0.44 / 0.57 |
+| timeomni-1-7b/id | all answered | 418 | 43 | 15.01 | 11.86 | +3.14 | [2.39, 3.93] | [2.18, 4.09] | 36.4 | 3.6 | 60.0 | – |
+| timeomni-1-7b/ood | mutually valid | 400 | 94 | 146.13 | 43.95 | +102.18 | [95.83, 108.68] | [91.58, 112.09] | 2.5 | 0.0 | 97.5 | 0.10 / 0.89 |
+| timeomni-1-7b/ood | all answered | 476 | 82 | 187.00 | 43.87 | +143.13 | [132.26, 154.74] | [125.18, 160.52] | 2.1 | 0.0 | 97.9 | – |
+
+## 4. OOD half-day phase-alignment diagnostic
+
+Evaluated on valid 24h forecasts whose history is offset by 12 hours (`H = 60h`: `hist[:24]` starts at 12:00, `hist[-24:]` starts at 00:00). Flags sequences satisfying `r_first > r_last + 0.2 and r_first > 0.5` for both model predictions and gold targets (descriptive only, non-causal).
+
+| run | valid evaluated | model flagged (%) | gold flagged (%) | mean r (model vs gold) | mean r (24h baseline vs gold) |
+|---|---:|---:|---:|---:|---:|
+| timeomni-1-7b/ood | 400 | 123 (30.8%) | 0 (0.0%) | 0.10 | 0.89 |
+
+## 5. Invalid-answer classification
 
 Mutually exclusive partition of all non-valid official Task 3 questions.
 
@@ -40,7 +68,7 @@ Mutually exclusive partition of all non-valid official Task 3 questions.
 | timeomni-1-7b/id | `23 vs 24` (20), `25 vs 24` (5), `11 vs 12` (2), `22 vs 24` (2), `8 vs 12` (1), `10 vs 12` (1), `13 vs 12` (1), `21 vs 12` (1) |
 | timeomni-1-7b/ood | `23 vs 24` (26), `25 vs 24` (14), `22 vs 24` (5), `26 vs 24` (3), `17 vs 24` (2), `19 vs 24` (2), `30 vs 24` (2), `14 vs 24` (1), `27 vs 24` (1), `28 vs 24` (1), `34 vs 24` (1), `35 vs 24` (1), `36 vs 24` (1), `43 vs 24` (1), `73 vs 24` (1), `96 vs 24` (1) |
 
-## 4. Breakdown by domain
+## 6. Breakdown by domain
 
 | run | group | n | valid | invalid | success % | valid MAE (95% CI) | median MAE | corrected overall MAE | gold mean |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -48,7 +76,7 @@ Mutually exclusive partition of all non-valid official Task 3 questions.
 | timeomni-1-7b/id | `taxi_pickups` | 209 | 195 | 14 | 93.3 | 18.66 [17.33, 20.06] | 16.08 | 19.80 | 39.30 |
 | timeomni-1-7b/ood | `electricity_load` | 476 | 400 | 76 | 84.0 | 146.13 [139.64, 152.83] | 146.85 | 187.00 | 395.56 |
 
-## 5. Breakdown by forecast horizon
+## 7. Breakdown by forecast horizon
 
 | run | group | n | valid | invalid | success % | valid MAE (95% CI) | median MAE | corrected overall MAE | gold mean |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -56,7 +84,7 @@ Mutually exclusive partition of all non-valid official Task 3 questions.
 | timeomni-1-7b/id | `24h` | 252 | 225 | 27 | 89.3 | 11.62 [10.86, 12.45] | 10.04 | 12.40 | 22.54 |
 | timeomni-1-7b/ood | `24h` | 476 | 400 | 76 | 84.0 | 146.13 [139.64, 152.83] | 146.85 | 187.00 | 395.56 |
 
-## 6. Breakdown by (history → horizon)
+## 8. Breakdown by (history → horizon)
 
 | run | group | n | valid | invalid | success % | valid MAE (95% CI) | median MAE | corrected overall MAE | gold mean |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -67,7 +95,7 @@ Mutually exclusive partition of all non-valid official Task 3 questions.
 | timeomni-1-7b/id | `H96->T24` | 82 | 71 | 11 | 86.6 | 11.66 [10.51, 12.89] | 10.83 | 12.87 | 22.67 |
 | timeomni-1-7b/ood | `H60->T24` | 476 | 400 | 76 | 84.0 | 146.13 [139.64, 152.83] | 146.85 | 187.00 | 395.56 |
 
-## 7. Breakdown by event presence (past × future)
+## 9. Breakdown by event presence (past × future)
 
 | run | group | n | valid | invalid | success % | valid MAE (95% CI) | median MAE | corrected overall MAE | gold mean |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -77,7 +105,7 @@ Mutually exclusive partition of all non-valid official Task 3 questions.
 | timeomni-1-7b/id | `neither` | 142 | 131 | 11 | 92.3 | 11.13 [9.92, 12.46] | 8.78 | 11.93 | 24.81 |
 | timeomni-1-7b/ood | `both` | 476 | 400 | 76 | 84.0 | 146.13 [139.64, 152.83] | 146.85 | 187.00 | 395.56 |
 
-## 8. Poor valid forecasts for qualitative analysis (seed 42)
+## 10. Poor valid forecasts for qualitative analysis (seed 42)
 
 Deterministic sample from the upper MAE quartile (top 25% of valid MAE per run), spread evenly across available runs and ranked by SHA-256 of `seed:model:split:question_id`. Counts, metrics, and question IDs only (no raw prompts or outputs).
 

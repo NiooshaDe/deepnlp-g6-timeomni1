@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from timeomni_t3.common.paths import run_path
 from timeomni_t3.common.records import RecordError
 from timeomni_t3.common.schema import Question, RunSettings, ScoredItem
 from timeomni_t3.erfaneh import task3_analysis as t3
+from timeomni_t3.erfaneh import task3_figures as t3f
 from timeomni_t3.shared import stats
 
 SYSTEM = "Output Format:\n<think>…</think>\n<answer>…</answer>"
@@ -42,14 +44,18 @@ def _t3_problem(i: int, split: str) -> tuple[str, str, str]:
         if fut_has
         else f"In the next {horizon} hours, no significant events are scheduled."
     )
-    series = ", ".join(str(10 + (j % 5)) for j in range(hist))
-    gold_vals = [20 + (i % 10) + j for j in range(horizon)]
+    group_offset = (i // 5) * 50
+    series = ", ".join(str(group_offset + 10 + (j % 5)) for j in range(hist))
+    gold_vals = [group_offset + 20 + (i % 10) + j for j in range(horizon)]
+    day = 1 + (i % 20)
+    date_str = f"2020-01-{day:02d}" if split == "id" else f"2020/1/{day}"
     problem = (
         f"Over the past {hist} hours, SYNTHETIC {split} {i} measurements:\n"
         f"[{series}]\n\n"
         f"{past_block}\n\n"
         f"{fut_block}\n\n"
-        f"Based on the patterns and events provided above, forecast the next {horizon} hours."
+        f"Based on the patterns and events provided above, forecast the next {horizon} hours "
+        f"from {date_str} 00:00 to {date_str} 23:00."
     )
     return problem, json.dumps(gold_vals), domain
 
@@ -668,3 +674,282 @@ def test_official_numbers_match_readme() -> None:
         for split, cell in (("id", t3_id), ("ood", t3_ood)):
             mae, sr = (float(x) for x in re.findall(r"[\d.]+", cell))
             assert t3.OFFICIAL[(model, split)] == (mae, sr)
+
+
+# ---------------------------------------------------------------- fixed-value regression tests
+
+
+def test_fixed_value_regressions_protect_signs_lengths_and_p90() -> None:
+    """Protect against flipping delta_mae sign, swapping short/long, ±2 as ±1, and p95 vs p90."""
+    # 1. Exact p90 on 1..20: linear quantile at 0.90 is 1 + 0.9 * 19 = 18.1 (p95 would be 19.05).
+    q_base = _question(0, "id").model_copy(update={"response": "[10, 10, 10, 10]"})
+    valid_answers = []
+    for err in range(1, 21):
+        item = _scored(q_base, "valid", err_offset=float(err))
+        valid_answers.append(t3._build_answer(q_base, item, Path(".")))
+    s = t3.summarise(valid_answers, bootstrap_samples=100, seed=42)
+    assert s["valid_mae"] == pytest.approx(10.5)
+    assert s["median_valid_mae"] == pytest.approx(10.5)
+    assert s["p90_valid_mae"] == pytest.approx(18.1)
+
+    # 2. Signed delta_mae = valid_mae - official_mae (10.5 - 14.30 = -3.80, negative when better).
+    run = t3.LoadedRun("timeomni-1-7b", "id", "complete", None, tuple(valid_answers), "0" * 64)
+    rec = t3._build_run_record(run, bootstrap_samples=100, ci_level=0.95, seed=42)
+    assert rec["delta_mae"] == pytest.approx(10.5 - 14.30)
+    assert rec["delta_mae"] < 0
+    assert rec["delta_success_rate_pp"] == pytest.approx(100.0 - 93.8)
+    assert rec["delta_success_rate_pp"] > 0
+
+    # 3. Asymmetric short vs long counts and ±1 vs ±2 discrimination.
+    gt4 = _question(0, "id").model_copy(update={"response": "[10, 10, 10, 10]"})
+    penalty = stats.invalid_penalty(gt4.response)
+
+    def _wl(pred_list: list[float]) -> t3.Answer:
+        item = ScoredItem(
+            **gt4.model_dump(exclude={"source_category"}),
+            pred_rat=f"<answer>{json.dumps(pred_list)}</answer>",
+            reward=penalty,
+            is_valid=False,
+        )
+        return t3._build_answer(gt4, item, Path("."))
+
+    # 2 short (one -1, one -2) and 1 long (+2): too_short=2, too_long=1, off_by_one=1 (NOT 3!).
+    wl_answers = [_wl([1, 2, 3]), _wl([1, 2]), _wl([1, 2, 3, 4, 5, 6])]
+    details = t3.invalid_details(wl_answers)
+    assert details["wrong_length_total"] == 3
+    assert details["wrong_length_too_short"] == 2
+    assert details["wrong_length_too_long"] == 1
+    assert details["wrong_length_off_by_one"] == 1
+    assert details["wrong_length_pairs"] == {"2 vs 4": 1, "3 vs 4": 1, "6 vs 4": 1}
+
+
+# ---------------------------------------------------------------- seasonal-naive & clustered CI
+
+
+def test_seasonal_naive_alignment_and_comparison() -> None:
+    # History has 48 points: 0..47.
+    # For 12h target (12:00-23:00), same hours yesterday are hist[-24:-12] = 24..35.
+    # For 24h target (00:00-23:00), same hours yesterday are hist[-24:] = 24..47.
+    hist = list(range(48))
+    assert t3.seasonal_naive_forecast(hist, 12) == tuple(float(x) for x in range(24, 36))
+    assert t3.seasonal_naive_forecast(hist, 24) == tuple(float(x) for x in range(24, 48))
+    assert t3.seasonal_naive_forecast(hist[:20], 12) is None
+    assert t3.seasonal_naive_forecast(hist, 0) is None
+    assert t3.seasonal_naive_forecast(hist, 25) is None
+    assert t3.extract_history_values("no brackets here") == ()
+    assert t3.extract_target_day("") is None
+    assert t3.extract_target_day("predict from 2016/6/7 0:00 to 2016/6/7 23:00") == "2016-06-07"
+
+    # Build 4 questions: 1 model win, 1 tie, 1 baseline win, 1 invalid (baseline wins on all).
+    hist_str = ", ".join(str(x) for x in hist)
+    q_template = (
+        "Over the past 48 hours, SYNTHETIC measurements:\n"
+        f"[{hist_str}]\n\n"
+        "During this time, no significant events took place.\n\n"
+        "In the next 12 hours, no significant events are scheduled.\n\n"
+        "Forecast the next 12 hours from 2020-01-{day:02d} 12:00 to 2020-01-{day:02d} 23:00."
+    )
+    gold = [float(x + 2) for x in range(24, 36)]  # SN24 MAE is exactly 2.0 on every question
+    qs = [
+        Question(
+            question_id=f"{i}_t3",
+            problem=q_template.format(day=i + 1),
+            response=json.dumps(gold),
+            task_type=t3.TASK,
+            domain="taxi_pickups",
+            system=SYSTEM,
+        )
+        for i in range(4)
+    ]
+    answers = [
+        t3._build_answer(qs[0], _scored(qs[0], "valid", err_offset=1.0), Path(".")),  # model wins
+        t3._build_answer(qs[1], _scored(qs[1], "valid", err_offset=2.0), Path(".")),  # tie
+        t3._build_answer(qs[2], _scored(qs[2], "valid", err_offset=5.0), Path(".")),  # base wins
+        t3._build_answer(qs[3], _scored(qs[3], "invalid_empty"), Path(".")),  # invalid -> penalty
+    ]
+    comp = t3.seasonal_naive_comparison(answers, split="id", bootstrap_samples=200, seed=42)
+    mv = comp["mutually_valid"]
+    assert mv["n"] == 3 and mv["n_clusters"] == 3
+    assert mv["baseline_mae"] == pytest.approx(2.0)
+    assert mv["model_mae"] == pytest.approx((1.0 + 2.0 + 5.0) / 3.0)
+    assert mv["diff_mae"] == pytest.approx(mv["model_mae"] - 2.0)
+    assert (mv["model_wins"], mv["ties"], mv["baseline_wins"]) == (1, 1, 1)
+    assert mv["model_win_rate_pct"] == pytest.approx(100.0 / 3.0)
+    assert mv["mean_pearson_model"] == pytest.approx(1.0)
+    assert mv["mean_pearson_baseline"] == pytest.approx(1.0)
+
+    aa = comp["all_answered"]
+    assert aa["n"] == 4 and aa["n_clusters"] == 4
+    assert (aa["model_wins"], aa["ties"], aa["baseline_wins"]) == (1, 1, 2)
+    assert aa["model_mae"] > mv["model_mae"]  # empty output receives all-zeros penalty > 5.0
+
+    # Empty subset returns None metrics cleanly.
+    empty_comp = t3.seasonal_naive_comparison([], split="id", bootstrap_samples=50, seed=42)
+    assert empty_comp["mutually_valid"]["n"] == 0
+    assert empty_comp["mutually_valid"]["diff_mae"] is None
+
+
+def test_cluster_bootstrap_and_overlap_grouping() -> None:
+    # Constant clusters give exact point estimate; correlated clusters widen CI vs item-level.
+    pt, lo, hi = t3.cluster_bootstrap_ci([[5.0, 5.0], [5.0, 5.0, 5.0]], n=200, seed=42)
+    assert (pt, lo, hi) == (pytest.approx(5.0), pytest.approx(5.0), pytest.approx(5.0))
+
+    # 10 clusters: half at 0.0 (5 items each), half at 100.0 (5 items each).
+    clusters = [[0.0] * 5 for _ in range(5)] + [[100.0] * 5 for _ in range(5)]
+    flat = [x for g in clusters for x in g]
+    _, item_lo, item_hi = stats.mean_ci(flat, n=2000, seed=42)
+    _, cl_lo, cl_hi = t3.cluster_bootstrap_ci(clusters, n=2000, seed=42)
+    assert (cl_hi - cl_lo) > (item_hi - item_lo)
+
+    with pytest.raises(ValueError, match="no clusters"):
+        t3.cluster_bootstrap_ci([])
+    with pytest.raises(ValueError, match="level"):
+        t3.cluster_bootstrap_ci([[1.0]], level=1.5)
+    with pytest.raises(ValueError, match="at least 1"):
+        t3.cluster_bootstrap_ci([[1.0]], n=0)
+
+    # OOD 24-value overlap union-find links overlapping trajectories and separates disjoint ones.
+    base_traj = list(range(100))
+
+    def _ood_ans(idx: int, start: int) -> t3.Answer:
+        hist = base_traj[start : start + 60]
+        gold = base_traj[start + 60 : start + 84]
+        prob = (
+            f"Over the past 60 hours, SYNTHETIC {idx}:\n{json.dumps(hist)}\n\n"
+            "During this time, the following significant events took place:\n- Heat\n\n"
+            "In the next 24 hours, the following events are scheduled:\n- Heat\n\n"
+            "Forecast next 24 hours from 2020/6/1 0:00 to 2020/6/1 23:00."
+        )
+        q = Question(
+            question_id=f"{idx}_t3",
+            problem=prob,
+            response=json.dumps(gold),
+            task_type=t3.TASK,
+            domain="electricity_load",
+            system=SYSTEM,
+        )
+        return t3._build_answer(q, _scored(q, "valid", err_offset=1.0), Path("."))
+
+    # Items 0 and 1 shift by 12h (share 72 consecutive values >= 24) -> same cluster.
+    # Item 2 uses values 500..583 -> separate cluster.
+    a0, a1 = _ood_ans(0, 0), _ood_ans(1, 12)
+    q2 = a0.question.model_copy(
+        update={
+            "question_id": "2_t3",
+            "problem": a0.question.problem.replace(
+                json.dumps(base_traj[:60]), json.dumps(list(range(500, 560)))
+            ),
+            "response": json.dumps(list(range(560, 584))),
+        }
+    )
+    a2 = t3._build_answer(q2, _scored(q2, "valid", err_offset=1.0), Path("."))
+    grouped = t3.assign_clusters([a0, a1, a2], "ood")
+    assert sorted(len(g) for g in grouped) == [1, 2]
+    assert len(t3.assign_clusters([], "ood")) == 0
+
+
+# ---------------------------------------------------------------- phase-alignment diagnostic
+
+
+def test_phase_alignment_diagnostic_detects_half_day_shift_and_ignores_gold() -> None:
+    # 60h sinusoidal history (period 24h): hist[:24] is exact opposite phase of hist[-24:].
+    import math
+
+    hist = [round(500.0 + 200.0 * math.sin(2.0 * math.pi * h / 24.0), 2) for h in range(60)]
+    gold = [round(500.0 + 200.0 * math.sin(2.0 * math.pi * h / 24.0), 2) for h in range(60, 84)]
+    assert t3.pearson_r([1.0, 1.0, 1.0], [1.0, 2.0, 3.0]) == 0.0
+    assert t3.pearson_r([1.0], [1.0]) == 0.0
+    assert t3.is_half_day_phase_shifted(hist[:24], hist) is True
+    assert t3.is_half_day_phase_shifted(hist[-24:], hist) is False
+    assert t3.is_half_day_phase_shifted(gold, hist) is False
+    assert t3.is_half_day_phase_shifted(gold[:12], hist) is False
+
+    prob = (
+        f"Over the past 60 hours, SYNTHETIC ood:\n{json.dumps(hist)}\n\n"
+        "During this time, the following significant events took place:\n- Heat\n\n"
+        "In the next 24 hours, the following events are scheduled:\n- Heat\n\n"
+        "Forecast next 24 hours from 2020/6/1 0:00 to 2020/6/1 23:00."
+    )
+    q_shifted = Question(
+        question_id="0_t3",
+        problem=prob,
+        response=json.dumps(gold),
+        task_type=t3.TASK,
+        domain="electricity_load",
+        system=SYSTEM,
+    )
+    q_aligned = q_shifted.model_copy(update={"question_id": "1_t3"})
+
+    def _pred_ans(q: Question, pred_vals: list[float]) -> t3.Answer:
+        mae = float(sum(abs(p - g) for p, g in zip(pred_vals, gold, strict=True)) / len(gold))
+        item = ScoredItem(
+            **q.model_dump(exclude={"source_category"}),
+            pred_rat=f"<answer>{json.dumps(pred_vals)}</answer>",
+            reward=mae,
+            is_valid=True,
+        )
+        return t3._build_answer(q, item, Path("."))
+
+    diag = t3.phase_alignment_diagnostic(
+        [_pred_ans(q_shifted, hist[:24]), _pred_ans(q_aligned, hist[-24:])]
+    )
+    assert diag["applicable"] is True
+    assert diag["n_evaluated"] == 2
+    assert diag["model_flagged"] == 1 and diag["model_flagged_pct"] == pytest.approx(50.0)
+    assert diag["gold_flagged"] == 0 and diag["gold_flagged_pct"] == pytest.approx(0.0)
+    assert diag["mean_r_sn24_vs_gold"] == pytest.approx(1.0)
+
+    # Not applicable on ID (H=48 or H=72 is a multiple of 24h, not offset by 12h).
+    id_q = _question(1, "id")
+    id_diag = t3.phase_alignment_diagnostic(
+        [t3._build_answer(id_q, _scored(id_q, "valid"), Path("."))]
+    )
+    assert id_diag["applicable"] is False and id_diag["n_evaluated"] == 0
+
+
+# ---------------------------------------------------------------- deterministic SVG figures
+
+
+def test_figures_are_valid_xml_deterministic_and_match_analysis_values(
+    workspace: dict[str, Any], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sets = [x for s in workspace["sets"] for x in ("--set", s)]
+    out1 = tmp_path / "fig1"
+    out2 = tmp_path / "fig2"
+    assert t3f.main(["--config", E0, "--out-dir", str(out1), *sets]) == 0
+    assert "wrote" in capsys.readouterr().out
+    assert t3f.main(["--config", E0, "--out-dir", str(out2), *sets]) == 0
+
+    expected_files = (
+        "p3-02-mae-comparison.svg",
+        "p3-02-paired-diff.svg",
+        "p3-02-qualitative-errors.svg",
+    )
+    analysis = t3.compute_analysis(workspace["cfg"])
+    id_valid = analysis["runs"]["timeomni-1-7b/id"]["summary"]["valid_mae"]
+    ood_sn = analysis["runs"]["timeomni-1-7b/ood"]["seasonal_naive"]["mutually_valid"][
+        "baseline_mae"
+    ]
+    id_diff = analysis["runs"]["timeomni-1-7b/id"]["seasonal_naive"]["mutually_valid"]["diff_mae"]
+
+    for fname in expected_files:
+        text1 = (out1 / fname).read_text(encoding="utf-8")
+        text2 = (out2 / fname).read_text(encoding="utf-8")
+        assert text1 == text2  # byte-for-byte deterministic
+        assert text1.startswith('<?xml version="1.0" encoding="UTF-8"?>\n')
+        assert text1.endswith("</svg>\n")
+        assert all(not ln.endswith(" ") for ln in text1.splitlines())
+        root = ET.fromstring(text1)
+        assert root.tag.endswith("svg")
+
+    mae_svg = (out1 / "p3-02-mae-comparison.svg").read_text(encoding="utf-8")
+    assert f"{id_valid:.2f}" in mae_svg and f"{ood_sn:.2f}" in mae_svg
+    diff_svg = (out1 / "p3-02-paired-diff.svg").read_text(encoding="utf-8")
+    assert f"{id_diff:+.2f}" in diff_svg
+    qual_svg = (out1 / "p3-02-qualitative-errors.svg").read_text(encoding="utf-8")
+    assert "not the overall error distribution" in qual_svg
+
+    # Missing target model run exits 1 cleanly.
+    (run_path(workspace["cfg"], "id", "timeomni-1-7b") / "scores.json").unlink()
+    assert t3f.main(["--config", E0, "--out-dir", str(tmp_path / "fig3"), *sets]) == 1
+    assert "error:" in capsys.readouterr().err
