@@ -1,10 +1,17 @@
 # P1-04 · Remove the reasoning (prefill): script, checks and GPU checklist
 
-Written on 20 Dec, before any run of this condition. Changed on 31 Dec (Parsa), still before any run: the prefill ends without the `>` of the answer tag. No GPU was used: the script is tested with a fake model only. The 20-question test run with both models is still to do (checklist at the end).
+Written on 20 Dec, before any run of this condition. Changed on 31 Dec (Parsa), still before any run: the prefill ends without the `>` of the answer tag. The 20-question GPU test with both models passed on 31 Dec (see "Result of the 20-question test"). The full runs are still to do.
 
 ## Hypothesis (written before any run)
 
 TimeOmni-1 answers Task 2 (Causality Discovery) with one simple rule, "the series with the smaller mean is the cause" (it gives the rule's answer in 89 % of its ID answers and 78 % of its OOD answers, and its accuracy is the rule's accuracy; Task 2 reproduction analysis, P1-03), so removing the reasoning should hurt Task 2 very little.
+
+Added on 31 Dec (Parsa), after the 20-question test but before looking at any accuracy:
+
+- **Task 1:** a small drop, because the stated length often points to the answer without reasoning.
+- **Task 3:** the error (MAE) changes little, because even with reasoning TimeOmni-1 is worse than the rule "same hours as yesterday". No prediction for the share of valid forecasts: the test already showed some.
+- **Task 4:** the largest drop for TimeOmni-1, because the task needs a calculation in several steps.
+- **Base Qwen (control):** it changes less than TimeOmni-1 in Task 4, because it is already near or below chance there.
 
 ## What the condition does
 
@@ -29,7 +36,7 @@ Why this one:
 - It leaves the start of a forecast to the model. TimeOmni-1-7B writes a new line after `<answer>` in 889 of its 890 forecasts with a complete answer block, Qwen writes `[` directly in 776 of 782.
 - It is 8 tokens long. Both models tokenise it the same way (tested when the tokenizer files are present).
 
-One thing to watch: the model could write something other than `>` first. Only a GPU run can show this.
+One thing to watch: the model could write something other than `>` first. In the test it never did.
 
 **Rule for the 20-question test, fixed before the test.** We keep this prefill if all three points hold for both models. Accuracy is not looked at.
 
@@ -38,6 +45,24 @@ One thing to watch: the model could write something other than `>` first. Only a
 3. Answers to choice questions are one letter, with no reasoning inside or after the answer.
 
 If a point fails, we run the same test with the version of 20 Dec.
+
+## Result of the 20-question test (31 Dec)
+
+Colab L4, commit `1e87d22`, vLLM 0.35.0, transformers 5.24.1, 20 ID questions (5 per task), batch size as in the reproduction runs. **All three points hold for both models, so this prefill stays.**
+
+| | TimeOmni-1-7B | Qwen2.5-7B-Instruct |
+|---|---:|---:|
+| Batch size | 8 | 32 |
+| 1. Rendered prompt ends with the prefill, turn left open | yes | yes |
+| 2. Complete answers | 20 of 20 | 20 of 20 |
+| 3. Choice answers that are one letter and nothing else | 15 of 15 | 15 of 15 |
+| Forecasts with the right number of values | 5 of 5 | 2 of 5 |
+| Minutes, with loading the model | 4.5 | 2.1 |
+
+- Both models wrote the `>` first in all 20 answers, and no reasoning.
+- The other 3 Qwen forecasts have 25 or 26 values instead of 24. Qwen often does this with reasoning too: only 53 % of its reproduction forecasts are valid.
+- Accuracy was not looked at. This is a test, not a result.
+- Model revisions on Hugging Face: TimeOmni-1-7B `22ae9bf80572bd309d5926b66d608754c53172a0`, Qwen2.5-7B-Instruct `a09a35458c702b33eeacc393d103063234e8bc28`.
 
 ## What the copy changes
 
@@ -86,6 +111,8 @@ Read in the source code, not run:
 
 ## What only a GPU run can show
 
+The 20-question test answered these points for 20 ID questions per model. The full runs must confirm them.
+
 - That vLLM 0.35.0 on Colab really behaves as its source code reads (the flags, the returned text, `prompt_token_ids` being filled).
 - Whether both models answer directly and close the tag, or write reasoning after `<answer>`.
 - Speed and real output length.
@@ -110,4 +137,4 @@ Look at:
 - [ ] **Control.** Base Qwen2.5-7B-Instruct with the same prefill: the same checks.
 - [ ] **The rule above.** Check its three points for both models. If one fails, run the same 20 questions with the version of 20 Dec (`…<answer>`), in another output folder.
 
-Then the full run (P1-05): the same `t3-infer` and `t3-score` commands without `--set inference.limit=20`. Decide the prefill string before the full run. `run.json` records only that a prefill was used (`"prefill": true`), not the string itself. So after a change of `PREFILL`, an old run folder would be resumed without a warning: delete the test-run folders first.
+Then the full run (P1-05): the same `t3-infer` and `t3-score` commands without `--set inference.limit=20`. Use the batch size of the reproduction run of the same model and split (TimeOmni-1-7B: ID 8, OOD 32; Qwen: 32 for both), so ID and OOD are separate commands. Decide the prefill string before the full run. `run.json` records only that a prefill was used (`"prefill": true`), not the string itself. So after a change of `PREFILL`, an old run folder would be resumed without a warning: delete the test-run folders first.
