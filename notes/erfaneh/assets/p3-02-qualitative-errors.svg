@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="340" viewBox="0 0 840 340">
+  <rect width="840" height="340" fill="#ffffff" />
+  <text x="28.0" y="32.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="14.0" font-weight="bold" fill="#191919" text-anchor="start">Qualitative Error Categories in 30 Sampled Poor Valid Forecasts (TimeOmni-1-7B)</text>
+  <text x="28.0" y="51.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="10.2" font-weight="normal" fill="#5c6470" text-anchor="start">Descriptive upper-tail sample (15 ID, 15 OOD; seed 42) — illustrates observed failure types, not the overall error distribution.</text>
+  <rect x="28" y="65" width="12" height="12" rx="2" fill="#257de0" />
+  <text x="46.0" y="75.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="start">ID sample (n=15)</text>
+  <rect x="172" y="65" width="12" height="12" rx="2" fill="#f47230" />
+  <text x="190.0" y="75.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="start">OOD sample (n=15)</text>
+  <line x1="278.0" y1="94.0" x2="278.0" y2="288.0" stroke="#e5e8ec" stroke-width="1.0" />
+  <text x="278.0" y="303.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#5c6470" text-anchor="middle">0</text>
+  <line x1="422.0" y1="94.0" x2="422.0" y2="288.0" stroke="#e5e8ec" stroke-width="1.0" />
+  <text x="422.0" y="303.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#5c6470" text-anchor="middle">5</text>
+  <line x1="566.0" y1="94.0" x2="566.0" y2="288.0" stroke="#e5e8ec" stroke-width="1.0" />
+  <text x="566.0" y="303.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#5c6470" text-anchor="middle">10</text>
+  <line x1="710.0" y1="94.0" x2="710.0" y2="288.0" stroke="#e5e8ec" stroke-width="1.0" />
+  <text x="710.0" y="303.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#5c6470" text-anchor="middle">15</text>
+  <line x1="278.0" y1="94.0" x2="278.0" y2="288.0" stroke="#5c6470" stroke-width="1.1" />
+  <text x="268.0" y="121.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="10.0" font-weight="normal" fill="#191919" text-anchor="end">Diurnal phase / clock-hour shift</text>
+  <rect x="278.0" y="106.0" width="144.0" height="22.0" fill="#257de0" />
+  <text x="350.0" y="121.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">5</text>
+  <rect x="422.0" y="106.0" width="288.0" height="22.0" fill="#f47230" />
+  <text x="566.0" y="121.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">10</text>
+  <text x="718.0" y="121.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="start">15  (5 ID, 10 OOD)</text>
+  <text x="268.0" y="159.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="10.0" font-weight="normal" fill="#191919" text-anchor="end">Upward scale drift / event overshoot</text>
+  <rect x="278.0" y="144.0" width="115.2" height="22.0" fill="#257de0" />
+  <text x="335.6" y="159.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
+  <rect x="393.2" y="144.0" width="115.2" height="22.0" fill="#f47230" />
+  <text x="450.8" y="159.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
+  <text x="516.4" y="159.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="start">8  (4 ID, 4 OOD)</text>
+  <text x="268.0" y="197.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="10.0" font-weight="normal" fill="#191919" text-anchor="end">Timing / shape mismatch</text>
+  <rect x="278.0" y="182.0" width="86.4" height="22.0" fill="#257de0" />
+  <text x="321.2" y="197.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">3</text>
+  <rect x="364.4" y="182.0" width="28.8" height="22.0" fill="#f47230" />
+  <text x="378.8" y="197.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">1</text>
+  <text x="401.2" y="197.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="start">4  (3 ID, 1 OOD)</text>
+  <text x="268.0" y="235.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="10.0" font-weight="normal" fill="#191919" text-anchor="end">Under-prediction / damped amplitude</text>
+  <rect x="278.0" y="220.0" width="57.6" height="22.0" fill="#257de0" />
+  <text x="306.8" y="235.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">2</text>
+  <text x="343.6" y="235.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="start">2  (2 ID, 0 OOD)</text>
+  <text x="268.0" y="273.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="10.0" font-weight="normal" fill="#191919" text-anchor="end">Missed scheduled event spike</text>
+  <rect x="278.0" y="258.0" width="28.8" height="22.0" fill="#257de0" />
+  <text x="292.4" y="273.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">1</text>
+  <text x="314.8" y="273.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="start">1  (1 ID, 0 OOD)</text>
+  <text x="28.0" y="326.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.0" font-weight="normal" fill="#5c6470" text-anchor="start">Note: Independent full-OOD diagnostic flags 123/400 (30.8%) valid forecasts (vs 0/400 gold) as half-day phase-aligned.</text>
+</svg>
