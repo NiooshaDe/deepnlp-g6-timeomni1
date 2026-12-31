@@ -43,7 +43,7 @@
 /notes/hamidreza/                               @Hamidrezatahmasbifar
 /notebooks/                                     @Hamidrezatahmasbifar
 /configs/e4_shuffle_order.yaml                  @Hamidrezatahmasbifar
-/configs/e8_mmts_bench.yaml                     @Hamidrezatahmasbifar
+/configs/e8_uci_har.yaml                        @Hamidrezatahmasbifar
 
 # Shared contract and shared table – everyone reviews
 /src/timeomni_t3/common/                        @NiooshaDe @parsatimi @ErfanehBesharatiyan @Hamidrezatahmasbifar

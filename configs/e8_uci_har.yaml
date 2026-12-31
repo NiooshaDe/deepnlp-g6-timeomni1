@@ -1,0 +1,30 @@
+# E8 – Extension B: UCI HAR (UCI id 240, DOI 10.24432/C54S4K), converted to TimeOmni questions.
+# Owner: Hamidreza (P4-05 / P4-06). 360 sampled questions (60 per activity), both models:
+#   convert:    t3-convert --config configs/e8_uci_har.yaml   (writes sample, few-shot, ids)
+#   zero-shot:  this file as is
+#   few-shot:   --set condition.name=few_shot
+#   no numbers: --set condition.name=no_numbers --set condition.level=none  (after t3-transform)
+# Decisions and counts: notes/hamidreza/uci-har-conversion.md.
+# Test run first: --set condition.name=few_shot --set inference.limit=20
+experiment:
+  id: E8
+  name: uci_har
+  seed: 42
+  person: hamidreza
+
+data:
+  benchmark: uci_har
+  splits: [test]
+  benchmark_sample_size: 360
+  tasks: [scenario_understanding]  # every converted question uses this name (scorer)
+
+condition:
+  extension: B
+  name: zero_shot
+  level: na
+  few_shot_k: 3                   # 1 for both models if the test run shows cut answers or no memory
+  few_shot_with_reasoning: false  # UCI HAR has no reasoning traces: answer-only examples
+
+inference:
+  max_model_len: 16384            # 3 examples: 12,709 prompt tokens, 3,675 left for the answer
+  batch_size: 32                  # same for both models and all three conditions
