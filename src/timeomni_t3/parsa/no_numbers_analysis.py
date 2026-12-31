@@ -18,7 +18,7 @@ Rules:
 file (SHA-256), a question file that is not the ``t3-transform`` output of the official questions,
 missing or changed questions, a reward that disagrees with the answer letter, or different
 settings. The levels of one model and split must have used exactly the same settings; between the
-models only the batch size may differ (ID: TimeOmni 8, Qwen 32 planned), and the file names it.
+models only the batch size may differ (ID: TimeOmni 8, Qwen 32), and the file names it.
 ID and OOD may differ: they are never compared with each other.
 
 Run: ``python -m timeomni_t3.parsa.no_numbers_analysis [--allow-missing]``. A model without any
@@ -459,6 +459,59 @@ def section_letters(data: Data) -> str:
     )
 
 
+# ---------------------------------------------------------------- 6. between the models
+
+
+def _difference(before: Floats, after: Floats, data: Data) -> str:
+    diff, low, high = stats.paired_bootstrap_ci(before, after, **_bootstrap(data))
+    return f"{signed(diff)} [{signed(low)}, {signed(high)}]"
+
+
+def model_rows(data: Data) -> list[list[str]]:
+    """TimeOmni minus Qwen on the same questions, at each level and in the change from original."""
+    rows = []
+    for g in groups(data):
+        first = [correct(data, m, "original", g.keys) for m in MODELS]
+        for level in LEVELS:
+            timeomni, qwen = (correct(data, m, level, g.keys) for m in MODELS)
+            only_qwen, only_timeomni, p = stats.mcnemar(qwen == 1.0, timeomni == 1.0)
+            changes = (
+                "–"
+                if level == "original"
+                else _difference(qwen - first[1], timeomni - first[0], data)
+            )
+            rows.append(
+                [
+                    g.task,
+                    g.split,
+                    level,
+                    str(len(g.keys)),
+                    pct(float(timeomni.mean())),
+                    pct(float(qwen.mean())),
+                    _difference(qwen, timeomni, data),
+                    str(only_timeomni),
+                    str(only_qwen),
+                    f"{p:.3g}",
+                    changes,
+                ]
+            )
+    return rows
+
+
+def section_models(data: Data) -> str:
+    if data.models != MODELS:
+        return "Open: needs the runs of both models.\n"
+    headers = (
+        "task", "split", "level", "n", "TimeOmni", "Qwen", "TimeOmni - Qwen [95 % CI]",
+        "only TimeOmni right", "only Qwen right", "McNemar p",
+        "difference of the changes [95 % CI]",
+    )  # fmt: skip
+    return (
+        "The last column is the change of TimeOmni from the original questions minus the change of "
+        "Qwen: below 0 means that TimeOmni loses more.\n\n" + md_table(headers, model_rows(data))
+    )
+
+
 # ---------------------------------------------------------------- the file
 
 SECTIONS: dict[str, Callable[[Data], str]] = {
@@ -467,6 +520,7 @@ SECTIONS: dict[str, Callable[[Data], str]] = {
     "Without numbers against guessing": section_chance,
     "Domains": section_domains,
     "Chosen letters": section_letters,
+    "TimeOmni against Qwen, paired": section_models,
 }
 SECTION_TITLES = tuple(SECTIONS)
 

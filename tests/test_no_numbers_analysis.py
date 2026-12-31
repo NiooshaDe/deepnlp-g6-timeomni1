@@ -435,6 +435,41 @@ def test_two_models_get_their_own_rows(cfg):
     assert _rows(rows, "Task 2", "both", "Qwen", "original → none")[0][1] == "100.0 → 100.0"
 
 
+def test_model_rows_are_timeomni_minus_qwen(cfg):
+    """[task, split, level, n, TimeOmni, Qwen, difference, only TimeOmni right, only Qwen right,
+    p, change of TimeOmni minus change of Qwen]"""
+    _write_model(cfg, T)  # always right
+    _write_model(cfg, Q, _mixed)
+    rows = na.model_rows(na.load(cfg))
+    assert len(rows) == 3 * 3 * 3
+    row = _rows(rows, "Task 2", "both", "none")[0]
+    assert row[:3] == ["8", "100.0", "25.0"]
+    assert row[3].startswith("+75.0 [+")
+    assert row[4:7] == ["6", "0", "0.0312"]  # 2 / 2^6
+    assert row[7].startswith("+75.0 [+")  # TimeOmni +0, Qwen -75
+    # at the original level there is no change yet
+    zero = "+0.0 [+0.0, +0.0]"
+    assert _rows(rows, "Task 2", "both", "original") == [
+        ["8", "100.0", "100.0", zero, "0", "0", "1", "–"]
+    ]
+
+
+def test_difference_of_changes_is_not_the_difference_at_the_level(cfg):
+    def always_b(split: str, level: str, q: Question) -> str | None:
+        return "B"
+
+    _write_model(cfg, T, _mixed)
+    _write_model(cfg, Q, always_b)
+    row = _rows(na.model_rows(na.load(cfg)), "Task 2", "both", "none")[0]
+    # both models always say B without numbers, but only TimeOmni lost something: 100 → 25
+    assert row[1:3] == ["25.0", "25.0"] and row[3] == "+0.0 [+0.0, +0.0]"
+    assert row[7].startswith("-75.0 [-")
+
+
+def test_model_comparison_is_open_with_one_model(data):
+    assert na.section_models(data) == "Open: needs the runs of both models.\n"
+
+
 # ---------------------------------------------------------------- the file
 
 
