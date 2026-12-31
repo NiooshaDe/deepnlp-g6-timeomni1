@@ -4,6 +4,7 @@ import pytest
 
 from timeomni_t3.common.config import ConfigError, load_config
 from timeomni_t3.common.paths import (
+    benchmark_question_path,
     condition_question_path,
     official_question_path,
     run_path,
@@ -116,6 +117,16 @@ def test_paths_keep_the_split_and_condition():
     assert run_path(cfg, "ood", "timeomni-1-7b").name == (
         "timeomni_ood_timeomni-1-7b_shuffle_order_p50_s43"
     )
+
+
+def test_extension_b_source_file_is_the_converted_benchmark():
+    for path in CONFIGS:
+        cfg = load_config(str(path))
+        if cfg.data.benchmark == "timeomni":
+            continue
+        source = source_question_path(cfg, "test")
+        assert source == benchmark_question_path(cfg, cfg.data.benchmark, "test")
+        assert source.name == f"{cfg.data.benchmark}_test.json"
 
 
 def test_reproduction_reads_the_official_files_and_test_runs_get_their_own_dir():

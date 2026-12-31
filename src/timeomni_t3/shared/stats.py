@@ -67,7 +67,7 @@ import numpy as np
 import numpy.typing as npt
 
 from timeomni_t3.common.config import ExperimentConfig
-from timeomni_t3.common.paths import official_question_path
+from timeomni_t3.common.paths import benchmark_question_path, official_question_path
 from timeomni_t3.common.records import atomic_write, file_sha256, read_questions, read_scores
 from timeomni_t3.common.schema import (
     FORECAST_TASK,
@@ -86,7 +86,7 @@ OFFICIAL_SHA256: dict[str, str] = {
     "ood": "425c6b5ec0b512bc78a22124a0d00f2e114109d37523e5f376b9c84343850fc2",
 }
 """SHA-256 of the official test files at dataset revision ``a9ee07f`` (the same values as
-``data/download_timeomni.sh``, PR #56)."""
+``data/download_timeomni.sh``, PR #56; a test keeps the two equal)."""
 UNCHANGED_PROBLEM: tuple[str, ...] = ("original", "no_reasoning", "zero_shot")
 """Conditions that give the model the source questions unchanged (``no_reasoning`` changes the
 inference, not the file)."""
@@ -417,7 +417,7 @@ def original_question_path(cfg: ExperimentConfig, run: RunSettings) -> Path:
     """The source questions of a run: the official test file, or the converted benchmark."""
     if run.benchmark == "timeomni":
         return official_question_path(cfg, run.split)
-    return Path(cfg.data.question_dir) / f"{run.benchmark}_{run.split}.json"
+    return benchmark_question_path(cfg, run.benchmark, run.split)
 
 
 def load_originals(

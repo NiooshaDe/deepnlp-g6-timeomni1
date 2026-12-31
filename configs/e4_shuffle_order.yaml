@@ -20,7 +20,7 @@ condition:
   name: shuffle_order
   level: p50
   seed: 42
-  shuffle_mode: same              # or independent (multi-series questions); see notes
+  shuffle_mode: same              # independent is disabled for now (same file names); see notes
 
 inference:
   max_model_len: 16384

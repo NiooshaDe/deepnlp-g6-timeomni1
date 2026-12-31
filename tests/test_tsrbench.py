@@ -142,6 +142,20 @@ def test_format_series_decimals_integers_and_no_exponent():
     assert T.format_series(["1.9", "2.8"]) == "[1.900, 2.800]"  # numeric strings
 
 
+@pytest.mark.parametrize(
+    ("values", "decimals"),
+    [
+        ([0.02] * 237, 2),  # constant (real case: etiological_reasoning_0034)
+        ([0.05] * 3, 2),  # constant, but fsum(xs) / 3 is not exactly 0.05
+        ([0.1, -0.1, -0.1, 0.1] * 55, 3),  # std exactly 0.1: on the edge of 3 and 4 decimals
+        ([0.0, 1e-200], 2),  # not constant, but the variance underflows to 0
+    ],
+)
+def test_series_decimals_same_on_every_python(values, decimals):
+    """``sum()`` of floats rounds differently before Python 3.12 (found by Erfaneh in #75)."""
+    assert T.series_decimals(values) == decimals
+
+
 def test_protect_text_lists():
     assert T.protect_text_lists("range [-20, 20], ok") == "range from -20 to 20, ok"
     real = "Acceleration values lie in the range [-20, 20], where 10 corresponds to 1g"

@@ -40,11 +40,20 @@ def sample_ids_path(cfg: ExperimentConfig) -> Path:
     return Path(cfg.data.splits_dir) / name
 
 
+def benchmark_question_path(cfg: ExperimentConfig, benchmark: str, split: str) -> Path:
+    """A converted external benchmark (Extension B), before any condition is applied.
+
+    ``benchmark`` is a parameter (not ``cfg.data.benchmark``) because ``t3-stats`` takes it from
+    each run's ``run.json``; the config only gives the folder.
+    """
+    return Path(cfg.data.question_dir) / f"{benchmark}_{split}.json"
+
+
 def source_question_path(cfg: ExperimentConfig, split: str) -> Path:
     """The unmodified questions of this benchmark / sample (input of every transform)."""
     d = cfg.data
     if d.benchmark != "timeomni":
-        return Path(d.question_dir) / f"{d.benchmark}_{split}.json"
+        return benchmark_question_path(cfg, d.benchmark, split)
     if d.sample == "full":
         return official_question_path(cfg, split)
     name = f"timeomni_{split}_stratified{d.per_task_split}_seed{cfg.experiment.seed}.json"

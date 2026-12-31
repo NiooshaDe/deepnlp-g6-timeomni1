@@ -1,18 +1,22 @@
 """The upstream wrappers, run against a fake upstream with the same arguments and formats."""
 
 import json
+import random
 from pathlib import Path
 
 import pytest
 
 from timeomni_t3 import cli
 from timeomni_t3.common.config import load_config
-from timeomni_t3.common.paths import run_path
-from timeomni_t3.common.records import read_predictions, read_questions
+from timeomni_t3.common.paths import official_question_path, run_path
+from timeomni_t3.common.records import read_predictions, read_questions, write_questions
 from timeomni_t3.common.results import read_results
+from timeomni_t3.common.schema import FORECAST_TASK, TASKS, Question
 from timeomni_t3.common.upstream import (
     UpstreamError,
     inference_commands,
+    limited_questions,
+    pick_limited,
     prediction_files,
     require_upstream,
 )
@@ -102,3 +106,66 @@ def test_missing_question_file_says_how_to_make_it(workspace, capsys):
     sets = [*workspace["sets"], "--set", f"data.raw_dir={workspace['root'] / 'none'}"]
     assert cli.infer_main(["--config", E0, *sets]) == 1
     assert "download_timeomni.sh" in capsys.readouterr().err
+
+
+def _q(qid: str, task: str, category: str | None = None) -> Question:
+    return Question(
+        question_id=qid,
+        problem="p",
+        response="[1, 2]" if task == FORECAST_TASK else "A",
+        task_type=task,
+        system="s",
+        source_category=category,
+    )
+
+
+def _old_pick(questions: list[Question], n: int) -> list[Question]:
+    """``limited_questions`` before it used ``source_category`` (main at 2a6d67e)."""
+    by_task: dict[str, list[Question]] = {}
+    for q in questions:
+        by_task.setdefault(q.task_type, []).append(q)
+    picked: list[Question] = []
+    while len(picked) < n and any(by_task.values()):
+        for qs in by_task.values():
+            if qs and len(picked) < n:
+                picked.append(qs.pop(0))
+    return picked
+
+
+def test_limit_picks_the_same_timeomni_questions_as_before():
+    questions = [_q(f"{i}_{t}", t) for t in TASKS for i in range(7)]
+    random.Random(0).shuffle(questions)  # tasks mixed in file order
+    for n in (1, 5, 20, 28, 40):
+        old = [q.question_id for q in _old_pick(list(questions), n)]
+        assert [q.question_id for q in pick_limited(questions, n)] == old
+
+
+@pytest.mark.parametrize("split", ["id", "ood"])
+def test_e0_test_run_on_the_official_files_keeps_its_question_ids(split, tmp_path):
+    cfg = load_config(E0, ["inference.limit=20", f"data.question_dir={tmp_path}"])
+    official = official_question_path(cfg, split)
+    if not official.is_file():
+        pytest.skip(f"{official} not downloaded (bash data/download_timeomni.sh)")
+    tasks = sorted(TASKS)
+    expected = [f"{i}_{t}_test" for i in range(1, 6) for t in tasks]  # ids picked at 2a6d67e
+    picked = read_questions(limited_questions(cfg, official))
+    assert [q.question_id for q in picked] == expected
+
+
+def test_test_run_on_a_converted_benchmark_takes_every_category(tmp_path):
+    categories = [f"cat{c}" for c in range(9)]
+    rows = [
+        _q(f"b_{c}_{i:04d}", "scenario_understanding", c) for c in categories for i in range(10)
+    ]
+    source = tmp_path / "bench_test.json"
+    write_questions(source, sorted(rows, key=lambda q: q.question_id))
+    cfg = load_config(
+        "configs/e6_tsrbench.yaml", ["inference.limit=20", f"data.question_dir={tmp_path}"]
+    )
+    picked = read_questions(limited_questions(cfg, source))
+    assert len(picked) == 20
+    assert [q.source_category for q in picked[:9]] == categories
+    per_category = [sum(q.source_category == c for q in picked) for c in categories]
+    assert set(per_category) == {2, 3}
+    assert len(_old_pick(rows, 20)) == 20
+    assert {q.source_category for q in _old_pick(rows, 20)} == {"cat0", "cat1"}
