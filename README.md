@@ -137,7 +137,7 @@ t3-stats   --config configs/e2_no_numbers.yaml --baseline outputs/E0_reproductio
 - **Nioosha** – prefill inference, TSAQA: TODO(Nioosha)
 - **Parsa** – test-set analysis, remove the numbers, statistics, TSRBench: TODO(Parsa)
 - **Erfaneh** – stratified sample (`P3-01`, `data/splits/timeomni_stratified75_seed42.txt`, see `notes/erfaneh/stratified-sample.md`); remove the context, ChatTS: TODO(Erfaneh)
-- **Hamidreza** – shuffle the time order, MMTS-Bench, Colab demo: TODO(Hamidreza)
+- **Hamidreza** – Colab reproducibility demo (`P4-08`, [`notebooks/reproducibility_demo.ipynb`](notebooks/reproducibility_demo.ipynb), Colab L4); shuffle the time order, MMTS-Bench: TODO(Hamidreza)
 
 ## Compute
 
