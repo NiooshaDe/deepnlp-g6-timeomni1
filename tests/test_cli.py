@@ -76,9 +76,8 @@ def sample_files(workspace, question_dict, forecast_dict):
         (cli.convert_main, "e5_tsaqa", []),
         (cli.convert_main, "e7_chatts", []),
         (cli.convert_main, "e8_mmts_bench", []),
-        (cli.infer_main, "e1_no_reasoning", []),
     ],
-    ids=["tsaqa", "chatts", "mmts", "prefill"],
+    ids=["tsaqa", "chatts", "mmts"],
 )
 def test_stubs_exit_2(sample_files, main, config, extra):
     args = ["--config", f"configs/{config}.yaml", *sample_files["sets"], *extra]
