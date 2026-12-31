@@ -20,6 +20,7 @@ CONVERTERS: dict[str, str] = {
     "tsrbench": "timeomni_t3.parsa.tsrbench:convert",  # Parsa
     "chatts": "timeomni_t3.erfaneh.chatts:convert",  # Erfaneh
     "mmts_bench": "timeomni_t3.hamidreza.mmts_bench:convert",  # Hamidreza
+    "uci_har": "timeomni_t3.hamidreza.uci_har:convert",  # Hamidreza
 }
 
 
