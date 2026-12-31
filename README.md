@@ -88,6 +88,8 @@ All code reads and writes the formats in `src/timeomni_t3/common/schema.py`. The
 // <run dir>/run.json – every setting of the run (model, condition, level, seed, question-file hash,
 // vLLM arguments, decoding); a run directory is never resumed with different settings
 // <run dir>/scores.json – upstream get_score.py: [{task: {valid_score, success_rate, …}}, item + reward + is_valid, …]
+// <run dir>/manifest.json – written by t3-score: SHA-256 of every outputs file and of scores.json, the run
+// folder's name and a hash of run.json; t3-stats refuses a scores.json that does not match its run folder
 ```
 
 ```python

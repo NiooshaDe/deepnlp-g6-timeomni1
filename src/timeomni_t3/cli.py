@@ -25,6 +25,7 @@ from pathlib import Path
 
 from timeomni_t3.common.config import ConfigError, ExperimentConfig, load_config
 from timeomni_t3.common.logging import setup_logging
+from timeomni_t3.common.manifest import ManifestError
 from timeomni_t3.common.records import RecordError
 from timeomni_t3.common.results import ResultsError
 from timeomni_t3.common.seed import set_seed
@@ -40,6 +41,7 @@ _EXPECTED_ERRORS = (
     ResultsError,
     TransformError,
     UpstreamError,
+    ManifestError,
     PairingError,
     FileNotFoundError,
 )
@@ -267,11 +269,13 @@ def score_main(argv: list[str] | None = None) -> int:
 
 
 def _stats(cfg: ExperimentConfig, args: argparse.Namespace) -> None:
+    from timeomni_t3.common.manifest import check_manifest
     from timeomni_t3.common.records import read_scores
     from timeomni_t3.shared.stats import compare
 
     for f in (args.baseline, args.condition):
-        _, items = read_scores(_require(f, "run t3-score first"))
+        check_manifest(_require(f, "run t3-score first").parent)
+        _, items = read_scores(f)
         log.info("%s: %d scored answers", f, len(items))
     log.info("wrote %s", compare(cfg, args.baseline, args.condition))
 

@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from timeomni_t3.common.config import ExperimentConfig
+from timeomni_t3.common.manifest import check_answers_unchanged, write_manifest
 from timeomni_t3.common.paths import run_path
 from timeomni_t3.common.records import (
     atomic_write,
@@ -299,8 +300,29 @@ def run_score(cfg: ExperimentConfig, *, split: str, model: str) -> Path:
         raise UpstreamError(
             f"{run_dir}: only {done} of {settings.n_questions} answers; finish t3-infer first"
         )
+    check_question_file(settings)
+    check_answers_unchanged(run_dir)
     run_commands([score_command(cfg, model=model, run_dir=run_dir)])
+    write_manifest(run_dir)
     return run_dir / SCORES_FILE
+
+
+def check_question_file(settings: RunSettings) -> None:
+    """The question file of a run, if it is on this machine, is still the one that was run.
+
+    Runs are often scored on another machine than the one that made them (Colab → laptop), so
+    a missing file is only reported.
+    """
+    path = Path(settings.question_file)
+    if not path.is_file():
+        log.info("%s is not on this machine: its hash is not checked", path)
+        return
+    found = file_sha256(path)
+    if found != settings.question_sha256:
+        raise UpstreamError(
+            f"{path} changed after the run: SHA-256 {found[:12]}…, run.json has "
+            f"{settings.question_sha256[:12]}…. Restore the file the run used."
+        )
 
 
 def load_run_settings(run_dir: Path) -> RunSettings:
