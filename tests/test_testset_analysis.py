@@ -105,6 +105,23 @@ def test_length_rule(option_c, gold, expected):
     assert ta.length_rule(_item(_scenario("1", gold, option_c))) == expected
 
 
+@pytest.mark.parametrize(
+    ("option_c", "expected"),
+    [
+        ("Every hour for 4 hours, 4 samples.", ["C"]),
+        ("Every hour for a while.", []),  # no option states it: the rule has nothing to pick
+        ("Data 4.5 units, 40 points, 14 days.", []),
+    ],
+)
+def test_length_options(option_c, expected):
+    assert ta.length_options(_item(_scenario("1", "C", option_c))) == expected
+
+
+def test_length_options_not_applicable_without_options():
+    assert ta.length_options(_item(_forecast("1"))) is None  # a series, but no options
+    assert ta.length_rule(_item(_forecast("1"))) is None
+
+
 def test_causal_facts_and_mean_rule():
     up = _item(_causality("1", "B", "[1, 1, 7, 7]", "[5, 5, 5, 5]"))  # mean 4 < 5: AAA1 causes
     f = ta.causal_facts(up)
