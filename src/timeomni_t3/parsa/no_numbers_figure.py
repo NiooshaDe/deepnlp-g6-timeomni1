@@ -86,10 +86,10 @@ def _panel(ax: Any, own: list[Point], guess: float) -> None:
                 bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.8},
             )  # fmt: skip
     ax.axhline(guess, color=MUTED, linewidth=1, linestyle=(0, (4, 3)), zorder=1)
+    # at the bottom, not at the line: the values of a model near chance are there
     ax.annotate(
-        f"chance {guess:.1f}", (-0.55, guess), (2, -3), textcoords="offset points", ha="left",
-        va="top", color=MUTED, fontsize=8.5,
-        bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.8},
+        f"chance {guess:.1f}", (-0.55, 0), (2, 3), textcoords="offset points", ha="left",
+        va="bottom", color=MUTED, fontsize=8.5, zorder=2,
     )  # fmt: skip
     ax.set_xlim(-0.6, len(LEVELS) - 0.4)
     ax.set_ylim(0, 100)

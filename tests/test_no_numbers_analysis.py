@@ -534,6 +534,15 @@ def test_figure_shows_the_numbers_of_the_tables(cfg):
     assert "n = 4 per point, 95 % intervals" in figure.get_supxlabel()
 
 
+def test_chance_text_does_not_cover_a_value(data):
+    """At the bottom of the panel and without a box: next to the dashed line it would cover the
+    values of a model that is near chance."""
+    pytest.importorskip("matplotlib")
+    for ax in nf.draw(data).axes:
+        (chance,) = [t for t in ax.texts if t.get_text().startswith("chance")]
+        assert chance.xy[1] == 0 and chance.get_bbox_patch() is None
+
+
 def test_figure_file_is_repeatable_and_clean(cfg, tmp_path, capsys):
     pytest.importorskip("matplotlib")
     _write_model(cfg, T, _mixed)
