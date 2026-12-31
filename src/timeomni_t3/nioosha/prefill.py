@@ -2,8 +2,8 @@
 
 An answer-only system prompt is not enough: the paper's Appendix E.3 shows the model keeps
 reasoning even with no system prompt. Instead the start of the model's answer is prefilled
-with an empty think block and the opening answer tag (:data:`PREFILL`), so it must answer
-directly.
+with an empty think block and the opening answer tag without its ``>`` (:data:`PREFILL`), so
+it must answer directly.
 
 How it works:
 
@@ -29,17 +29,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-PREFILL = "<think>\n\n</think>\n<answer>"
+PREFILL = "<think>\n\n</think>\n<answer"
 """The start of the assistant's answer in the ``no_reasoning`` condition.
 
-Two candidates were discussed: ``"<think></think>\\n<answer>"`` and this one. This one is
-closer to what TimeOmni-1-7B writes itself: in the reproduction outputs every answer opens
-with ``<think>`` + newline, and the block almost always closes with newline + ``</think>`` +
-newline(s) + ``<answer>``. With the Qwen2.5 tokenizer the last six tokens of this prefill
-(``</``, ``think``, ``>\\n``, ``<``, ``answer``, ``>``) are the same as in a normal answer;
-the other candidate merges ``></`` into one token that normal answers do not have there.
+It is close to what TimeOmni-1-7B writes itself: in the reproduction outputs every answer
+opens with ``<think>`` + newline, and the block almost always closes with newline +
+``</think>`` + newline(s) + ``<answer>``.
 
-It has no trailing whitespace on purpose: the model continues right after ``<answer>``.
+The closing ``>`` of the answer tag is left out on purpose. The Qwen2.5 tokenizer joins it
+with the next character (``>B``, ``>[``, ``>\\n``), so a prefill that ends with ``<answer>``
+would cut a token of every normal answer. The model writes the ``>`` itself, and the saved
+text (prefill + new text) has the complete tag.
 """
 
 

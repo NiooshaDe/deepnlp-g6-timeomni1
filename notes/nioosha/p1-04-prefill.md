@@ -1,6 +1,6 @@
 # P1-04 · Remove the reasoning (prefill): script, checks and GPU checklist
 
-Written on 20 Dec, before any run of this condition. No GPU was used: the script is tested with a fake model only. The 20-question test run with both models is still to do (checklist at the end).
+Written on 20 Dec, before any run of this condition. Changed on 31 Dec (Parsa), still before any run: the prefill ends without the `>` of the answer tag. No GPU was used: the script is tested with a fake model only. The 20-question test run with both models is still to do (checklist at the end).
 
 ## Hypothesis (written before any run)
 
@@ -8,7 +8,7 @@ TimeOmni-1 answers Task 2 (Causality Discovery) with one simple rule, "the serie
 
 ## What the condition does
 
-An answer-only system prompt does not stop the model reasoning (paper, Appendix E.3). So the start of the model's answer is written for it: an empty think block and the opening answer tag. The model can only continue after `<answer>`.
+An answer-only system prompt does not stop the model reasoning (paper, Appendix E.3). So the start of the model's answer is written for it: an empty think block and the opening answer tag without its `>`. The model can only continue after `<answer`.
 
 - The system prompt is not changed. One thing changes at a time.
 - Base Qwen2.5-7B-Instruct gets the same prefill. It is the control.
@@ -17,18 +17,27 @@ An answer-only system prompt does not stop the model reasoning (paper, Appendix 
 ## The prefill string
 
 ```python
-PREFILL = "<think>\n\n</think>\n<answer>"  # src/timeomni_t3/nioosha/prefill.py
+PREFILL = "<think>\n\n</think>\n<answer"  # src/timeomni_t3/nioosha/prefill.py
 ```
 
-It is one constant. The script imports it. **To confirm (owner's decision):** the other candidate was `"<think></think>\n<answer>"`.
+It is one constant. The script imports it. Two other candidates were `"<think></think>\n<answer>"` and `"<think>\n\n</think>\n<answer>"` (the version of 20 Dec). **To confirm in review:** this choice.
 
 Why this one:
 
 - It is closer to what TimeOmni-1-7B writes itself. In the reproduction outputs (1,606 ID + 2,448 OOD answers) every answer opens with `<think>` + newline. The block closes with newline + `</think>` + newline(s) + `<answer>` in all but 26 answers.
-- With the Qwen2.5 tokenizer its last six tokens are `</`, `think`, `>\n`, `<`, `answer`, `>`. A normal answer has the same six tokens before the letter. The other candidate has `></` as one token there, which a normal answer does not have. (Both models tokenise these strings the same way. A test checks this when the tokenizer files are present.)
-- It is 9 tokens long.
+- **It does not cut a token.** The Qwen2.5 tokenizer joins the `>` of the tag with the next character: `<answer>B` is `<`, `answer`, `>B`. After a prefill that ends with `<answer>` the model would have to write `B` as its own token, which never happens in normal answers. That would be a second change besides "no reasoning". Checked on all 7,969 reproduction answers of both models that have a complete answer block: prefill + rest has the tokens of the normal text in 0 of them if the prefill ends with `<answer>`, and in all 7,969 if it ends with `<answer`.
+- It leaves the start of a forecast to the model. TimeOmni-1-7B writes a new line after `<answer>` in 889 of its 890 forecasts with a complete answer block, Qwen writes `[` directly in 776 of 782.
+- It is 8 tokens long. Both models tokenise it the same way (tested when the tokenizer files are present).
 
-One thing both candidates share (**open point**): in a normal answer the letter is fused with the tag. `<answer>B` is `<`, `answer`, `>B`, and a forecast starts with `>[`. A prefill that ends with `<answer>` ends with the token `>`, so the model must write `B` or `[` as its own token. That token order does not appear in normal answers. It may not matter, but it is a second change besides "no reasoning". A prefill that ends with `<answer` (no `>`) would avoid it: the model would write `>B` itself, and the saved text would still be scored. This is not implemented. It is cheap to compare on 20 questions.
+One thing to watch: the model could write something other than `>` first. Only a GPU run can show this.
+
+**Rule for the 20-question test, fixed before the test.** We keep this prefill if all three points hold for both models. Accuracy is not looked at.
+
+1. The rendered prompt ends with the prefill, with no `<|im_end|>` after it.
+2. At least 19 of 20 answers have a complete `<answer>…</answer>`.
+3. Answers to choice questions are one letter, with no reasoning inside or after the answer.
+
+If a point fails, we run the same test with the version of 20 Dec.
 
 ## What the copy changes
 
@@ -51,7 +60,7 @@ Lint: the copy keeps upstream's style, so that the diff stays small. Inside the 
 
 - The script stores no output length: an extra field would break the `Prediction` contract. Count it afterwards from `pred_rat`:
   `python -m timeomni_t3.nioosha.output_length --run-dir outputs/E1_no_reasoning/<run>`
-  It prints mean, median and max tokens per task, and the runtime. It works for every run, also the reproduction runs. It needs the tokenizer files only (`.hf/tokenizers/qwen2.5-7b-instruct`, as for the test-set analysis). The counts include the 9 prefill tokens.
+  It prints mean, median and max tokens per task, and the runtime. It works for every run, also the reproduction runs. It needs the tokenizer files only (`.hf/tokenizers/qwen2.5-7b-instruct`, as for the test-set analysis). The counts include the 8 prefill tokens.
 - Runtime: `t3-infer` writes `runtime_min` to `run.json`. It is wall-clock time of the whole process, so it includes loading the model. For a 20-question run, loading is most of it: read the speed from the progress bar instead.
 
 ## What was checked without a GPU
@@ -93,12 +102,12 @@ python -m timeomni_t3.nioosha.output_length --run-dir outputs/E1_no_reasoning/<r
 
 Look at:
 
-- [ ] **Rendered prompt.** The log has one line `[prefill] rendered prompt ends with: …`. It must end with `<|im_start|>assistant\n<think>\n\n</think>\n<answer>'`, with no `<|im_end|>` after it. If the line says `could not show the rendered prompt`, check the prompt by hand with the tokenizer's `apply_chat_template(..., continue_final_message=True)`.
+- [ ] **Rendered prompt.** The log has one line `[prefill] rendered prompt ends with: …`. It must end with `<|im_start|>assistant\n<think>\n\n</think>\n<answer'`, with no `<|im_end|>` after it. If the line says `could not show the rendered prompt`, check the prompt by hand with the tokenizer's `apply_chat_template(..., continue_final_message=True)`.
 - [ ] **No error from `llm.chat`.** An error about `continue_final_message` means the installed vLLM or transformers handles the flags differently.
-- [ ] **Valid answers.** `scores.json`: success rate per task, for both models. Open a few `pred_rat` values: they should look like the prefill + `B</answer>`. Look for reasoning after `<answer>`, a missing `</answer>`, or text after `</answer>`.
-- [ ] **Output length.** About 13 tokens for the three choice tasks (9 prefill + letter + closing tag). Forecasts (Task 3) are longer. A mean in the hundreds means the model reasons inside the answer tag.
+- [ ] **Valid answers.** `scores.json`: success rate per task, for both models. Open a few `pred_rat` values: they should look like the prefill + `>B</answer>`. Look for reasoning after `<answer>`, a missing `</answer>`, or text after `</answer>`.
+- [ ] **Output length.** About 12 tokens for the three choice tasks (8 prefill + `>B` + closing tag). Forecasts (Task 3) are longer. A mean in the hundreds means the model reasons inside the answer tag.
 - [ ] **Speed.** Much faster than the reproduction run per question. `max_tokens` is still 16,384, so one looping answer can take long: check the max length.
 - [ ] **Control.** Base Qwen2.5-7B-Instruct with the same prefill: the same checks.
-- [ ] **The token point above.** If answers look odd (for example a space or a newline before the letter), test the prefill without the final `>` on the same 20 questions.
+- [ ] **The rule above.** Check its three points for both models. If one fails, run the same 20 questions with the version of 20 Dec (`…<answer>`), in another output folder.
 
 Then the full run (P1-05): the same `t3-infer` and `t3-score` commands without `--set inference.limit=20`. Decide the prefill string before the full run. `run.json` records only that a prefill was used (`"prefill": true`), not the string itself. So after a change of `PREFILL`, an old run folder would be resumed without a warning: delete the test-run folders first.

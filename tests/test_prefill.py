@@ -120,7 +120,7 @@ class FakeLLM:
             prompt = chatml(conversation, **flags)
             # a model that continues its turn: full answer after a new header, else the rest
             full = "<think>x</think><answer>B</answer>"
-            text = "B</answer>" if prompt.endswith("<answer>") else full
+            text = ">B</answer>" if prompt.endswith("<answer") else full
             out.append(
                 types.SimpleNamespace(
                     outputs=[types.SimpleNamespace(text=text)],
@@ -192,16 +192,17 @@ def code_lines(path: Path) -> list[str]:
 
 
 def test_prefill_is_an_empty_think_block_and_an_open_answer_tag():
-    assert re.fullmatch(r"<think>\s*</think>\s*<answer>", PREFILL)
+    assert re.fullmatch(r"<think>\s*</think>\s*<answer", PREFILL)
     assert PREFILL.strip() == PREFILL  # trailing space would be cut by the chat template
-    for rest, answer in [("B</answer>", "B"), ("[1.5, 2]</answer>", "[1.5, 2]")]:
+    for rest, answer in [(">B</answer>", "B"), (">[1.5, 2]</answer>", "[1.5, 2]")]:
         match = ANSWER_RE.search(PREFILL + rest)
         assert match and match.group(1) == answer
-    assert ANSWER_RE.search("B</answer>") is None  # why the prefill must be saved too
+    assert ANSWER_RE.search(">B</answer>") is None  # why the prefill must be saved too
 
 
 @pytest.mark.parametrize("tokenizer_dir", TOKENIZER_DIRS, ids=lambda p: p.name)
-def test_prefill_ends_with_the_tokens_of_a_normal_answer(tokenizer_dir: Path):
+def test_prefill_does_not_cut_a_token_of_a_normal_answer(tokenizer_dir: Path):
+    """Prefill + new text has the tokens of the same text written in one go."""
     tokenizers = pytest.importorskip("tokenizers")
     if not (tokenizer_dir / "tokenizer.json").is_file():
         pytest.skip("tokenizer files not downloaded")
@@ -210,9 +211,12 @@ def test_prefill_ends_with_the_tokens_of_a_normal_answer(tokenizer_dir: Path):
     def ids(text: str) -> list[int]:
         return list(tok.encode(text, add_special_tokens=False).ids)
 
-    normal = ids("<think>\nSome reasoning.\n</think>\n<answer>")
-    assert ids(PREFILL)[-6:] == normal[-6:]
-    assert ids("<think></think>\n<answer>")[-6:] != normal[-6:]  # the other candidate
+    normal = ids("<think>\nSome reasoning.\n</think>\n<answer")
+    assert ids(PREFILL)[-5:] == normal[-5:]
+    for rest in (">B</answer>", ">[1.5, 2]</answer>", ">\n[1.5, 2]\n</answer>"):
+        assert ids(PREFILL) + ids(rest) == ids(PREFILL + rest)
+        # with the closing ">" in the prefill, the first new token would be cut
+        assert ids(PREFILL + ">") + ids(rest[1:]) != ids(PREFILL + rest)
 
 
 # ---------------------------------------------------------------- the copy as a file
@@ -292,7 +296,7 @@ def test_copy_runs_with_the_t3_infer_arguments(
     assert len(preds) == n
     asked = {q["question_id"]: q for q in json.loads(questions.read_text(encoding="utf-8"))}
     for p in preds:
-        assert p.pred_rat == PREFILL + "B</answer>"
+        assert p.pred_rat == PREFILL + ">B</answer>"
         match = ANSWER_RE.search(p.pred_rat)
         assert match and match.group(1) == "B"
         question = asked[p.question_id]

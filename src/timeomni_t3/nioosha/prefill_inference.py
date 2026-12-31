@@ -5,7 +5,7 @@
 # Why: Extension A, "remove the reasoning" (condition `no_reasoning`, level `none`). A system
 # prompt that asks for the answer only does not stop the model reasoning (TimeOmni-1 paper,
 # Appendix E.3). Here the start of the model's answer is already written (`PREFILL`: an empty
-# think block and the opening answer tag), so the model has to answer directly.
+# think block and the opening answer tag without its `>`), so the model has to answer directly.
 #
 # What changed (every changed place is marked `[prefill]`; nothing else differs from upstream):
 #   1. Import `PREFILL` from `timeomni_t3.nioosha.prefill` (the package must be installed in
