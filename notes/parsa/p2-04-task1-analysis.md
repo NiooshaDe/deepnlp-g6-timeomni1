@@ -50,6 +50,8 @@ Qwen2.5-7B:
 3. **Qwen is better when an option states the length:** 56.7 / 50.9 with, 36.5 / 34.1 without. This compares different
    questions, so it does not show that the length is the cause.
 4. **Almost every answer is valid.** The only invalid one (OOD) is a runaway answer.
+5. **Domains:** ID goes from 41.2 (Transport, n = 17) to 61.5 (Technological, n = 13), OOD only from 37.6 (Educational,
+   n = 173) to 44.2 (Agricultural, n = 327). The ID groups are again too small for conclusions.
 
 ## Error types: TimeOmni-1-7B
 
