@@ -7,7 +7,7 @@
 - **Tasks 2 and 4 need the numbers.** Without them Task 2 falls from 68.7 % to 36.0 % (chance 33.3 %) and Task 4 from 54.0 % to 18.0 % (chance 25.0 %).
 - **Task 1 does not drop** (84.7 % to 89.3 %). TimeOmni can answer these questions without seeing the series, so a high Task 1 score does not show that the model reads it.
 - **Half of the numbers** changes little in Task 2. In Task 4 the result is not clear.
-- **Against Qwen:** with the numbers TimeOmni is far ahead in all three tasks. Without them the lead is gone in Task 2 (both 36.0 %) and no longer clear in Task 4 (18.0 % and 14.0 %). In Task 1 it stays (89.3 % and 57.3 %).
+- **Against Qwen:** with the numbers TimeOmni is far ahead in all three tasks. Without them the lead is gone in Task 2 (both 36.0 %), and in Task 1 it stays (89.3 % and 57.3 %). Task 4 (18.0 % and 14.0 %) differs by split: in OOD the lead is gone (14.7 % and 22.7 %), in ID a smaller lead stays (21.3 % and 5.3 %), but TimeOmni is not better than chance there (section 8).
 
 ## 2. Setup
 
@@ -105,9 +105,17 @@ TimeOmni minus Qwen on the same questions (ID and OOD together, n = 150 per task
 | Task 2 | +44.0 [+33.3, +54.0] | +39.3 [+28.7, +50.0] | +0.0 [-12.7, +12.0] | -44.0 [-60.0, -28.7] |
 | Task 4 | +26.0 [+16.7, +35.3] | +24.7 [+14.7, +34.7] | +4.0 [-4.7, +12.7] | -22.0 [-35.3, -9.3] |
 
-- **Tasks 2 and 4: the lead of TimeOmni needs the numbers.** Without them we see no clear difference between the models. This does not prove that they are equal: a gap of about 12 points either way in Task 2 is still possible.
+- **Task 2: the lead of TimeOmni needs the numbers.** Without them we see no clear difference between the models. This does not prove that they are equal: a gap of about 12 points either way is still possible.
 - **Task 1: the lead does not need the numbers.** It hardly changes at any level.
 - **At `half`** the lead is about as large as with all numbers.
+- **Task 4: the lead needs the numbers in OOD. For ID we can't say this.** The two splits together hide the difference (n = 75 per split):
+
+| Task 4 | original | `none` | change of TimeOmni minus change of Qwen, original → none |
+|---|---|---|---|
+| ID | +24.0 [+10.7, +37.3] | +16.0 [+5.3, +28.0] | -8.0 [-24.0, +8.0] |
+| OOD | +28.0 [+14.7, +41.4] | -8.0 [-20.0, +4.0] | -36.0 [-54.7, -17.3] |
+
+The ID lead at `none` does not show that TimeOmni still solves the task: it gets 21.3 %, not better than chance (25.0 %, p = 0.508), and Qwen is far below chance (5.3 %).
 
 The changes of Qwen alone:
 
