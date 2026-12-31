@@ -144,13 +144,15 @@ Before adoption, the team needs to:
 - computer type (CTU): 250 items, 2 classes;
 - TEE: 42 items, 7 classes.
 
+The test files are balanced by class (HAR 6 × 420, CTU 2 × 125, TEE 7 × 6), so chance is exactly 1/k and equals the most-common-label baseline.
+
 Each task has separate train files for a disjoint few-shot pool. TimeOmni-1 v3 does not mention TimerBed or its source datasets.
 
 Open points:
 
 - **License:** the repository has no license. UCI HAR is CC BY 4.0, and the terms of the other source datasets were not checked. The same rule as for MMTS-Bench and TSRBench applies.
-- **Class names:** the test files hold label numbers only. For HAR, CTU and TEE the repository does not map them to class names, which are needed as options. The mapping must be confirmed from the original datasets, not guessed.
-- **Context length:** the raw series alone take about 4.8k (HAR), 7.8k (CTU) and 3.5k (TEE) tokens. Zero-shot needs a `max_model_len` of 8,192–16,384, and 3-shot needs close to 32,768.
+- **Class names:** the test files hold label numbers only. For HAR, CTU and TEE the repository does not map them to class names, which are needed as options. The mapping must be confirmed from the original datasets, not guessed. The file metadata can't be used either: the header of `HAR_TEST.ts` says `@problemName ECG`.
+- **Context length:** the raw series alone take 4,782 (HAR), 7,769 (CTU) and 3,475 (TEE) tokens on average, and at most 5,012, 8,995 and 3,591. Zero-shot fits the team's `max_model_len` of 16,384. Only few-shot needs more. Estimate, assuming the examples are as long as the test items (the training files were not downloaded or measured): three examples plus the question are about 19k (HAR) and 31k (CTU; 31,076 = 4 × the mean test-item length) tokens of series before the template and the answer, so 3-shot needs close to 32,768. As an illustration only, not a measured few-shot maximum: four CTU series at the longest test-item length (8,995) would total 35,980 tokens before the template and the answer, more than 32,768. TEE (about 14k) would fit 16,384 only with little room.
 - **Number format:** 194 HAR rows and 2 TEE rows use scientific notation, so the series must be written as plain decimals before parsing.
 - **Scope:** TimerBed tests classification of raw signals rather than multi-step reasoning, and HAR dominates the item count, so the sample needs a cap per task.
 
@@ -183,10 +185,10 @@ For Time-MQA, accept the terms on the Hub, then download `Open_Ended_QA/open_end
 shasum -a 256 data/raw/mmts_bench/*.csv data/raw/time_mqa/open_ended_QA.csv
 ```
 
-Save the script below as `/tmp/check.py` and run it from the repository root with Python 3.10 or later. It prints every count in this note as JSON:
+Run the check from the repository root with Python 3.10 or later. It prints every count in this note as JSON (code: `src/timeomni_t3/hamidreza/mmts_check.py`):
 
 ```bash
-python -I /tmp/check.py data/raw/mmts_bench data/raw/time_mqa/open_ended_QA.csv
+python -m timeomni_t3.hamidreza.mmts_check data/raw/mmts_bench data/raw/time_mqa/open_ended_QA.csv
 ```
 
 The optional third argument adds the token counts. It needs [uv](https://docs.astral.sh/uv/) and a pinned `tokenizer.json`. The commands below download the two tokenizer files into `.hf/tokenizers/`, which `.gitignore` excludes:
@@ -196,240 +198,40 @@ mkdir -p .hf/tokenizers/qwen2.5-7b-instruct .hf/tokenizers/timeomni-1-7b
 curl -fLsS -o .hf/tokenizers/qwen2.5-7b-instruct/tokenizer.json https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/resolve/a09a35458c702b33eeacc393d103063234e8bc28/tokenizer.json
 curl -fLsS -o .hf/tokenizers/timeomni-1-7b/tokenizer.json https://huggingface.co/anton-hugging/TimeOmni-1-7B/resolve/22ae9bf80572bd309d5926b66d608754c53172a0/tokenizer.json
 for t in qwen2.5-7b-instruct timeomni-1-7b; do
-  uv run --no-project --with tokenizers==0.21.1 python -I /tmp/check.py \
+  uv run --with tokenizers==0.21.1 python -m timeomni_t3.hamidreza.mmts_check \
     data/raw/mmts_bench data/raw/time_mqa/open_ended_QA.csv ".hf/tokenizers/$t/tokenizer.json"
 done
 ```
 
 The two `tokenizer.json` files have SHA-256 prefixes `c0382117ea32` (Qwen2.5-7B-Instruct) and `9c5ae00e602b` (TimeOmni-1-7B). Both give `"mmts_lettered": 2032`, `"mmts_at_least_4096": 917`, `"mmts_at_least_16384": 154`, `"mmts_max": 23475` and `"time_mqa_question_max": 617`.
 
-<details>
-<summary><code>check.py</code></summary>
+### TimerBed
 
-```python
-"""Recompute the counts and answer checks of mmts-bench-feasibility.md (standard library only)."""
+The TimerBed numbers come from the three test files at commit `e688d8402cd867b6d4e4f40521d817bc64739af7`. Only these three test files were downloaded and checked. The training files (`HAR_TRAIN.ts`, `CTU_TRAIN.ts`, `TEE_TRAIN.ts`) were not, so they have no SHA-256 or token counts here, and the few-shot sizes above are estimates. Download them into `data/raw/timerbed/` (not tracked; the repository has no license, so the files are not committed):
 
-import csv
-import json
-import re
-import sys
-from collections import Counter, defaultdict
-from decimal import Decimal
-
-csv.field_size_limit(10**9)
-
-
-def read(path):
-    with open(path, newline="", encoding="utf-8") as f:
-        yield from csv.DictReader(f, strict=True)
-
-
-# MMTS-Bench: options are labelled at line starts, or as "A) Time Series N" in Match and caption2ts.
-LINE = re.compile(r"^[ \t]*(?:<option>[ \t]*)?(?:\(([A-Z])\)|([A-Z])[.)])\s*(?=\S)", re.M)
-REF = re.compile(r"(?:^|\s)([A-Z])\)\s+(?=Time Series \d+\b)")
-MMTS = ["synthtic_qa_700", "tsqa_1084", "qats_400", "caption2ts_qa_120", "ts2caption_qa_120"]
-
-
-def mmts(folder):
-    out = {}
-    for name in MMTS:
-        counts, invalid = Counter(), []
-        for r in read(f"{folder}/{name}.csv"):
-            if r["qa_type"] == "numerical":
-                counts["numerical"] += 1
-                continue
-            if name.startswith(("qats", "caption2ts")):
-                labels = REF.findall(r["option"])
-            else:
-                labels = [a or b for a, b in LINE.findall(r["option"])]
-            counts[f"{len(labels)} options"] += 1
-            if set(labels) != set("ABCDEFGH"[: len(labels)]) or r["answer"].strip() not in labels:
-                invalid.append(r["num"])
-        out[name] = {**dict(sorted(counts.items())), "invalid_labels": invalid}
-    return out
-
-
-# Time-MQA: options are the longest in-order run A, B, C... of "A)", "(A)", "A." or "A:" labels.
-LABEL = re.compile(r"(?:(?<=\s)|(?<=^)|(?<=[;:,.?]))\(?([A-Ha-h])(?:\)|\.(?=\s)|:)\s*(?=\S)")
-GOLD = re.compile(
-    r"^\s*(?:\**\s*)?(?:(?:the\s+)?correct\s+answer\s*(?:is)?\s*[:\-]?\s*|answer\s*[:\-]\s*|option\s+)?"
-    r"\(?([A-Ha-h])(?:\)|\.|:|\s|,|$)",
-    re.I,
-)
-SERIES = re.compile(r"\[(-?\d[\d.eE+\-]*(?:\s*,\s*-?\d[\d.eE+\-]*)+)\]")
-
-
-def options(question):
-    hits = [(m.start(), m.end(), m.group(1).upper()) for m in LABEL.finditer(question)]
-    best = []
-    for i, hit in enumerate(hits):
-        if hit[2] != "A":
-            continue
-        run = [hit]
-        for h in hits[i + 1 :]:
-            if h[2] == chr(ord(run[-1][2]) + 1):
-                run.append(h)
-        best = max(best, run, key=len)
-    if len(best) < 2:
-        return 0, []
-    ends = [s for s, _, _ in best[1:]] + [len(question)]
-    return best[0][0], [
-        (L, question[e:end].strip(" ;,\n\t")) for (_, e, L), end in zip(best, ends, strict=True)
-    ]
-
-
-def gold_letter(answer, opts):
-    m = GOLD.match(answer)
-    if m:
-        return m.group(1).upper()
-    hit = [L for L, t in opts if t and answer.lower().startswith(t.lower())]
-    return hit[0] if len(hit) == 1 else None  # fallback: answer starts with one option's text
-
-
-def time_mqa(path):
-    out = defaultdict(Counter)
-    mc, tf = [], []
-    for i, r in enumerate(read(path)):
-        fmt = r["question_format"].lower()
-        out["rows"][fmt] += 1
-        try:
-            d = json.loads("{" + r["QA_list"] + "}", strict=False)
-        except json.JSONDecodeError:
-            out["invalid_json"][fmt] += 1
-            continue
-        q, a = d.get("question") or "", str(d.get("answer") or "")
-        if not q or not a.strip():
-            out["empty"][fmt] += 1
-        elif fmt == "multiple_choice":
-            start, opts = options(q)
-            g = gold_letter(a, opts) if opts else None
-            texts = [re.sub(r"\W+", " ", t).strip().lower() for _, t in opts]
-            if not opts:
-                out["mc_excluded"]["no option labels"] += 1
-            elif g not in [L for L, _ in opts]:
-                out["mc_excluded"]["no gold letter"] += 1
-            elif len(set(texts)) < len(texts):
-                out["mc_excluded"]["repeated option text"] += 1
-            else:
-                mc.append((i, r, q, opts, g, q[:start]))
-        elif fmt == "true/false":
-            m = re.match(r"^\W*(true|false)\b", a, re.I)
-            if m:
-                tf.append((i, r, q, m.group(1).lower()))
-            else:
-                out["tf_excluded"]["no leading True/False"] += 1
-    out["convertible"] = Counter(
-        multiple_choice=len(mc), true_false=len(tf), total=len(mc) + len(tf)
-    )
-    out["mc_option_count"] = Counter(len(p[3]) for p in mc)
-    out["mc_gold"] = Counter(p[4] for p in mc)
-    out["mc_chance_percent"] = Counter(
-        value=round(100 * sum(1 / len(p[3]) for p in mc) / len(mc), 1)
-    )
-    out["tf_gold"] = Counter(p[3] for p in tf)
-    out["distinct_task_type"] = Counter(
-        multiple_choice=len({p[1]["task_type"] for p in mc}),
-        true_false=len({p[1]["task_type"] for p in tf}),
-    )
-    out["domain"] = Counter(p[1]["application_domain"] for p in mc + tf)
-    owners = defaultdict(set)
-    for i, _, q, *_ in mc + tf:
-        for s in SERIES.findall(q):
-            owners[s.replace(" ", "")].add(i)
-    shared = [v for v in owners.values() if len(v) > 1]
-    out["shared_series"] = Counter(series=len(shared), questions=len(set().union(*shared)))
-    out.update(label_checks(mc))
-    return out
-
-
-# Answer checks: whole-series mean, maximum or minimum of one bracketed series, numeric options.
-PART = re.compile(  # part of the series, a derived quantity, or not the value itself
-    r"\b(first|last|between|after|before|subset|period|week|month|day|hour|half|segment|window|"
-    r"moving|rolling|from|range|differ\w*|spread|change|growth|rate|increase|decrease|drop|"
-    r"deviation|variance|median|mode|ratio|sum|total|minus|percent\w*|index|position|time|when|"
-    r"occur\w*|where|which (?:data )?point|excluding|without|outlier|anomal\w*|second|third|"
-    r"variab\w*|volatil\w*|fluctuat\w*)\b"
-)
-LOCAL = re.compile(r"\b(local|a peak|seasonal|cycl\w*|peaks|troughs)\b")
-MAX = re.compile(r"\b(highest|maximum|max|largest)\b")
-MIN = re.compile(r"\b(lowest|minimum|min|smallest)\b")
-APPROX = re.compile(
-    r"\b(closest|nearest|approximate\w*|approx\.?|about|roughly|estimate\w*|near)\b"
-)
-NUMBER = re.compile(r"\s*(-?\d+(?:\.\d+)?)\s*\.?\s*")
-
-
-def label_checks(mc):
-    out = defaultdict(Counter)
-    for *_, opts, g, stem in mc:
-        stem = stem.lower()
-        if re.search(r"\b(mean|average)\b", stem):
-            kind = "mean"
-        elif LOCAL.search(stem) or bool(MAX.search(stem)) == bool(MIN.search(stem)):
-            continue
-        else:
-            kind = "max" if MAX.search(stem) else "min"
-        c = out[f"check_{kind}"]
-        series, nums = SERIES.findall(stem), [NUMBER.fullmatch(t) for _, t in opts]
-        if PART.search(stem):
-            c["excluded: part, derived or not the value"] += 1
-        elif len(series) != 1:
-            c["excluded: not one series"] += 1
-        elif not all(nums):
-            c["excluded: non-numeric options"] += 1
-        else:
-            values = [Decimal(x) for x in series[0].split(",")]
-            target = sum(values) / len(values) if kind == "mean" else max(values)
-            target = min(values) if kind == "min" else target
-            texts = [m.group(1) for m in nums]
-            gap = {L: abs(Decimal(t) - target) for (L, _), t in zip(opts, texts, strict=True)}
-            places = {L: len(t.partition(".")[2]) for (L, _), t in zip(opts, texts, strict=True)}
-            correct = {L for L in gap if gap[L] <= Decimal(5) / 10 ** (places[L] + 1)}
-            nearest = {L for L in gap if gap[L] == min(gap.values())}
-            if APPROX.search(stem):
-                c[f"approximate: gold {'' if g in nearest else 'not '}nearest"] += 1
-            elif g in correct:
-                c["exact: gold correct"] += 1
-            elif correct:
-                c["exact: another option correct"] += 1
-            else:
-                c[f"exact: no option correct, gold {'' if g in nearest else 'not '}nearest"] += 1
-    return out
-
-
-def tokens(tokenizer, mmts_folder, time_mqa_csv):
-    """Raw question content only: no chat template, system prompt or output budget."""
-    from tokenizers import Tokenizer
-
-    encode = Tokenizer.from_file(tokenizer).encode
-    mmts_n = sorted(
-        len(encode("\n".join([r["value"], r["question"], r["option"]])).ids)
-        for name in MMTS
-        for r in read(f"{mmts_folder}/{name}.csv")
-        if r["qa_type"] != "numerical"
-    )
-    tmqa_max = 0
-    for r in read(time_mqa_csv):
-        if r["question_format"].lower() in ("multiple_choice", "true/false"):
-            try:
-                q = json.loads("{" + r["QA_list"] + "}", strict=False).get("question") or ""
-            except json.JSONDecodeError:
-                continue
-            tmqa_max = max(tmqa_max, len(encode(q).ids))
-    return {
-        "mmts_lettered": len(mmts_n),
-        "mmts_max": mmts_n[-1],
-        "mmts_at_least_4096": sum(n >= 4096 for n in mmts_n),
-        "mmts_at_least_16384": sum(n >= 16384 for n in mmts_n),
-        "time_mqa_question_max": tmqa_max,
-    }
-
-
-if __name__ == "__main__":
-    report = {"mmts_bench": mmts(sys.argv[1]), "time_mqa": time_mqa(sys.argv[2])}
-    if len(sys.argv) > 3:
-        report["tokens"] = tokens(sys.argv[3], sys.argv[1], sys.argv[2])
-    print(json.dumps(report, indent=1, sort_keys=True))
+```bash
+base=https://raw.githubusercontent.com/AdityaLab/TimerBed/e688d8402cd867b6d4e4f40521d817bc64739af7/Datasets
+mkdir -p data/raw/timerbed
+for t in HAR CTU TEE; do
+  curl -fLsS -o "data/raw/timerbed/${t}_TEST.ts" "$base/$t/${t}_TEST.ts"
+done
+shasum -a 256 data/raw/timerbed/*.ts
 ```
 
-</details>
+| File | Path at `e688d84` | SHA-256 |
+|---|---|---|
+| `HAR_TEST.ts` | `Datasets/HAR/HAR_TEST.ts` | `47ce11e9f4e716ad2b53b3efe111d1fb1a8cf8d3ecdcc7f40164d49e11c51180` |
+| `CTU_TEST.ts` | `Datasets/CTU/CTU_TEST.ts` | `b887b0f16ea7e47aad4555e6489b23be44c7522c5acab49aab13e2a6a0c9f690` |
+| `TEE_TEST.ts` | `Datasets/TEE/TEE_TEST.ts` | `b6c4a0972793ea040bb829d66e173d40486e3cca94ba7bcccf9cae297d2974eb` |
+
+The local files also have the same git blob hashes as the files in the commit's tree (`git hash-object`). The check prints the items per class, the `@problemName` header, the rows in scientific notation and, with a tokenizer, the series token counts (code: `src/timeomni_t3/hamidreza/timerbed_check.py`):
+
+```bash
+python -m timeomni_t3.hamidreza.timerbed_check data/raw/timerbed
+for t in qwen2.5-7b-instruct timeomni-1-7b; do
+  uv run --with tokenizers==0.21.1 python -m timeomni_t3.hamidreza.timerbed_check \
+    data/raw/timerbed ".hf/tokenizers/$t/tokenizer.json"
+done
+```
+
+Both tokenizers give the same counts. A token count covers the series of one item (its data line without the label): no question, options, chat template or answer.
