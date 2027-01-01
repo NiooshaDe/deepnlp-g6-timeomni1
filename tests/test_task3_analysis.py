@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -593,11 +594,14 @@ def test_poor_sample_is_deterministic_tail_selected_and_order_independent(
     ]
     assert sample_a == t3.poor_sample(reversed_runs, k=30, seed=42)
     assert sample_a != t3.poor_sample(runs, k=30, seed=43)
-    assert len(sample_a) == 30
+    assert len(sample_a) == 60
     per_run = sorted(
         sum(w["model"] == r.model and w["split"] == r.split for w in sample_a) for r in runs
     )
-    assert per_run == [7, 7, 8, 8]
+    assert per_run == [15, 15, 15, 15]
+    # Single-model subset still yields k=30 (15 ID + 15 OOD).
+    single_model = t3.poor_sample([r for r in runs if r.model == "timeomni-1-7b"], k=30, seed=42)
+    assert len(single_model) == 30
     assert all(w["mae"] >= w["tail_threshold_mae"] for w in sample_a)
     assert all(w["error_type"] == "" for w in sample_a)
     assert t3.poor_sample(runs, k=0, seed=42) == []
@@ -943,13 +947,266 @@ def test_figures_are_valid_xml_deterministic_and_match_analysis_values(
         assert root.tag.endswith("svg")
 
     mae_svg = (out1 / "p3-02-mae-comparison.svg").read_text(encoding="utf-8")
-    assert f"{id_valid:.2f}" in mae_svg and f"{ood_sn:.2f}" in mae_svg
+    qw_valid = analysis["runs"]["qwen2.5-7b-instruct/id"]["summary"]["valid_mae"]
+    assert (
+        f"{id_valid:.2f}" in mae_svg and f"{qw_valid:.2f}" in mae_svg and f"{ood_sn:.2f}" in mae_svg
+    )
+    assert "All four E0 runs complete." in mae_svg
+    assert "pending" not in mae_svg.lower()
+
     diff_svg = (out1 / "p3-02-paired-diff.svg").read_text(encoding="utf-8")
-    assert f"{id_diff:+.2f}" in diff_svg
+    id_cm = analysis["cross_model"]["id"]["mutually_valid"]["diff_mae"]
+    assert f"{id_diff:+.2f}" in diff_svg and f"{id_cm:+.2f}" in diff_svg
+    assert "TO − QW" in diff_svg
+    assert "pending" not in diff_svg.lower()
+
     qual_svg = (out1 / "p3-02-qualitative-errors.svg").read_text(encoding="utf-8")
     assert "not the overall error distribution" in qual_svg
+    assert "TimeOmni-1-7B" in qual_svg and "Qwen2.5-7B-Instruct" in qual_svg
+    assert "total n=60" in qual_svg
 
-    # Missing target model run exits 1 cleanly.
-    (run_path(workspace["cfg"], "id", "timeomni-1-7b") / "scores.json").unlink()
+    # Qualitative category totals that disagree with poor_sample raise AnalysisError.
+    bad_cats = {
+        "timeomni-1-7b": (t3f.QualitativeCategory("Only one", 1, 1),),
+        "qwen2.5-7b-instruct": (t3f.QualitativeCategory("Only one", 1, 1),),
+    }
+    with pytest.raises(t3.AnalysisError, match="do not match"):
+        t3f.generate_figures(
+            analysis, out_dir=tmp_path / "bad_qual", qualitative_categories=bad_cats
+        )
+
+    # Partial mode (Qwen pending) dynamically renders pending notice and TimeOmni only.
+    for split in ("id", "ood"):
+        (run_path(workspace["cfg"], split, "qwen2.5-7b-instruct") / "scores.json").unlink()
+    out_partial = tmp_path / "fig_partial"
+    assert t3f.main(["--config", E0, "--allow-pending", "--out-dir", str(out_partial), *sets]) == 0
+    partial_mae = (out_partial / "p3-02-mae-comparison.svg").read_text(encoding="utf-8")
+    partial_qual = (out_partial / "p3-02-qualitative-errors.svg").read_text(encoding="utf-8")
+    assert "pending" in partial_mae.lower()
+    assert "total n=30" in partial_qual and "Qwen2.5-7B-Instruct" not in partial_qual
+
+    # Strict mode with missing run exits 1 cleanly.
     assert t3f.main(["--config", E0, "--out-dir", str(tmp_path / "fig3"), *sets]) == 1
     assert "error:" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- reviewer-requested regressions
+
+
+def test_clustered_ci_regressions_protect_grouping_and_95_vs_90_level() -> None:
+    """Catch single-item cluster replacement, broken ID day grouping, or 90% vs 95% CI."""
+    # 1. Exact ID target-day grouping (days 1..3 with sizes 3, 2, 1 + one date-less fallback).
+    day_answers: list[t3.Answer] = []
+    for idx, day_text in enumerate(
+        [
+            "2020-01-01",
+            "2020-01-01",
+            "2020-01-01",
+            "2020-01-02",
+            "2020-01-02",
+            "2020-01-03",
+            None,
+        ]
+    ):
+        q = _question(idx, "id")
+        if day_text is not None:
+            prob = re.sub(r"\d{4}-\d{2}-\d{2}", day_text, q.problem)
+        else:
+            prob = re.sub(r"from .*", "without dates.", q.problem)
+        q = q.model_copy(update={"problem": prob})
+        day_answers.append(t3._build_answer(q, _scored(q, "valid", err_offset=1.0), Path(".")))
+    grouped_id = t3.assign_clusters(day_answers, "id")
+    assert sorted(len(g) for g in grouped_id) == [1, 1, 2, 3]
+    for g in grouped_id:
+        days = {t3.extract_target_day(day_answers[idx].question.problem) for idx in g}
+        assert len(days) == 1
+
+    # 2. 95% vs 90% cluster CI level discrimination (20 distinct cluster means -> smooth quantiles).
+    clusters_20 = [[float(day * 10)] * 6 for day in range(1, 21)]
+    pt95, lo95, hi95 = t3.cluster_bootstrap_ci(clusters_20, level=0.95, n=2000, seed=42)
+    pt90, lo90, hi90 = t3.cluster_bootstrap_ci(clusters_20, level=0.90, n=2000, seed=42)
+    assert pt95 == pytest.approx(105.0) and pt90 == pytest.approx(105.0)
+    assert lo95 < lo90 and hi95 > hi90
+    assert (hi95 - lo95) > (hi90 - lo90) + 5.0
+
+    # 3. Clustered CI in clustered_uncertainty, seasonal_naive_comparison, & cross_model_comparison
+    #    must be strictly wider than item-level CI when errors are identical within each target day.
+    hist_str = ", ".join("10" for _ in range(48))
+    gold = [10.0] * 12  # 24h seasonal-naive error is exactly 0.0 on every item
+    to_answers: list[t3.Answer] = []
+    qw_answers: list[t3.Answer] = []
+    for day in range(1, 21):
+        err_to = float(day * 10)
+        err_qw = 0.0
+        for rep in range(6):
+            qid = f"{day}_{rep}_t3"
+            prob = (
+                f"Over the past 48 hours, SYNTHETIC measurements:\n[{hist_str}]\n\n"
+                "During this time, no significant events took place.\n\n"
+                "In the next 12 hours, no significant events are scheduled.\n\n"
+                f"Forecast next 12 hours from 2020-01-{day:02d} 12:00 to 2020-01-{day:02d} 23:00."
+            )
+            q = Question(
+                question_id=qid,
+                problem=prob,
+                response=json.dumps(gold),
+                task_type=t3.TASK,
+                domain="taxi_pickups",
+                system=SYSTEM,
+            )
+            to_answers.append(
+                t3._build_answer(q, _scored(q, "valid", err_offset=err_to), Path("."))
+            )
+            qw_answers.append(
+                t3._build_answer(q, _scored(q, "valid", err_offset=err_qw), Path("."))
+            )
+
+    to_summary = t3.summarise(to_answers, bootstrap_samples=2000, seed=42)
+    unc = t3.clustered_uncertainty(
+        to_answers, split="id", summary=to_summary, bootstrap_samples=2000, seed=42
+    )
+    assert unc["n_clusters_valid"] == 20
+    assert unc["valid_mae_cluster_ci"] == pytest.approx([lo95, hi95])
+    assert unc["valid_mae_cluster_ci"][0] < lo90 and unc["valid_mae_cluster_ci"][1] > hi90
+    item_w = unc["valid_mae_item_ci"][1] - unc["valid_mae_item_ci"][0]
+    cl_w = unc["valid_mae_cluster_ci"][1] - unc["valid_mae_cluster_ci"][0]
+    assert cl_w > 1.8 * item_w
+
+    sn = t3.seasonal_naive_comparison(to_answers, split="id", bootstrap_samples=2000, seed=42)
+    sn_mv = sn["mutually_valid"]
+    assert sn_mv["n_clusters"] == 20
+    assert sn_mv["diff_cluster_ci"] == pytest.approx([lo95, hi95])
+    assert (sn_mv["diff_cluster_ci"][1] - sn_mv["diff_cluster_ci"][0]) > 1.8 * (
+        sn_mv["diff_item_ci"][1] - sn_mv["diff_item_ci"][0]
+    )
+
+    to_run = t3.LoadedRun("timeomni-1-7b", "id", "complete", None, tuple(to_answers), "0" * 64)
+    qw_run = t3.LoadedRun(
+        "qwen2.5-7b-instruct", "id", "complete", None, tuple(qw_answers), "0" * 64
+    )
+    cm = t3.cross_model_comparison([to_run, qw_run], bootstrap_samples=2000, seed=42)["id"]
+    cm_mv = cm["mutually_valid"]
+    assert cm_mv["n_clusters"] == 20
+    assert cm_mv["diff_cluster_ci"] == pytest.approx([lo95, hi95])
+    assert (cm_mv["diff_cluster_ci"][1] - cm_mv["diff_cluster_ci"][0]) > 1.8 * (
+        cm_mv["diff_item_ci"][1] - cm_mv["diff_item_ci"][0]
+    )
+
+
+def test_phase_shift_thresholds_exact_boundaries() -> None:
+    """Protect exact PHASE_MIN_R_FIRST (0.5) and PHASE_MIN_R_MARGIN (0.2) thresholds."""
+    import math
+
+    # Build 3 mutually orthogonal, zero-mean unit vectors in R^24: u, v, w.
+    n = 24
+    u = [math.cos(2.0 * math.pi * k / n) for k in range(n)]
+    v = [math.sin(2.0 * math.pi * k / n) for k in range(n)]
+    w = [math.cos(4.0 * math.pi * k / n) for k in range(n)]
+    norm = math.sqrt(n / 2.0)
+    u = [x / norm for x in u]
+    v = [x / norm for x in v]
+    w = [x / norm for x in w]
+
+    # 60h history: hist[:24] = u, hist[24:36] = 0, hist[-24:] = v (disjoint & orthogonal).
+    hist = [*u, *([0.0] * 12), *v]
+
+    def _seq_with_corrs(r_first: float, r_last: float) -> list[float]:
+        rem = math.sqrt(max(0.0, 1.0 - r_first * r_first - r_last * r_last))
+        return [r_first * u[k] + r_last * v[k] + rem * w[k] for k in range(n)]
+
+    # Verify analytical correlation construction.
+    s_test = _seq_with_corrs(0.60, 0.30)
+    assert t3.pearson_r(s_test, hist[:24]) == pytest.approx(0.60, abs=1e-9)
+    assert t3.pearson_r(s_test, hist[-24:]) == pytest.approx(0.30, abs=1e-9)
+
+    # Bracket PHASE_MIN_R_FIRST = 0.50 (with margin > 0.20).
+    assert t3.is_half_day_phase_shifted(_seq_with_corrs(0.49, 0.00), hist) is False
+    assert t3.is_half_day_phase_shifted(_seq_with_corrs(0.51, 0.00), hist) is True
+
+    # Bracket PHASE_MIN_R_MARGIN = 0.20 (with r_first = 0.70 > 0.50).
+    assert t3.is_half_day_phase_shifted(_seq_with_corrs(0.70, 0.51), hist) is False
+    assert t3.is_half_day_phase_shifted(_seq_with_corrs(0.70, 0.49), hist) is True
+
+
+def test_cross_model_comparison_overlap_batch_mismatch_and_guards(
+    workspace: dict[str, Any],
+) -> None:
+    """Verify paired cross-model metrics, McNemar p, batch-size flag, and gold/subset guards."""
+    cfg = workspace["cfg"]
+    # Give TimeOmni ID batch_size=8 and Qwen ID batch_size=32, with distinct validity patterns.
+    qs = workspace["originals"]["id"]
+    to_items = [
+        _scored(q, "valid" if i % 5 != 0 else "invalid_wrong_length_short", err_offset=2.0)
+        for i, q in enumerate(qs)
+    ]
+    qw_items = [
+        _scored(q, "valid" if i % 2 == 0 else "invalid_wrong_length_long", err_offset=6.0)
+        for i, q in enumerate(qs)
+    ]
+    _write_run(
+        run_path(cfg, "id", "timeomni-1-7b"),
+        to_items,
+        model="timeomni-1-7b",
+        split="id",
+        question_sha256=workspace["shas"]["id"],
+        overrides={"inference": {"max_model_len": 16384, "batch_size": 8}},
+    )
+    _write_run(
+        run_path(cfg, "id", "qwen2.5-7b-instruct"),
+        qw_items,
+        model="qwen2.5-7b-instruct",
+        split="id",
+        question_sha256=workspace["shas"]["id"],
+        overrides={"inference": {"max_model_len": 16384, "batch_size": 32}},
+    )
+
+    to_run = t3.load_run(
+        cfg, run_path(cfg, "id", "timeomni-1-7b"), model="timeomni-1-7b", split="id"
+    )
+    qw_run = t3.load_run(
+        cfg, run_path(cfg, "id", "qwen2.5-7b-instruct"), model="qwen2.5-7b-instruct", split="id"
+    )
+    cm = t3.cross_model_comparison([to_run, qw_run], bootstrap_samples=200, seed=42)["id"]
+    assert cm["batch_sizes"] == {"timeomni-1-7b": 8, "qwen2.5-7b-instruct": 32}
+    assert cm["batch_size_mismatch"] is True
+    assert (
+        cm["both_valid"] + cm["timeomni_only_valid"] + cm["qwen_only_valid"] + cm["neither_valid"]
+        == 418
+    )
+    assert cm["delta_sr_pp"] > 0 and cm["validity_mcnemar_p"] < 1e-10
+    assert cm["mutually_valid"]["diff_mae"] == pytest.approx(-4.0)
+    assert cm["mutually_valid"]["timeomni_win_rate_pct"] == pytest.approx(100.0)
+    assert cm["full_common"]["diff_mae"] < 0
+    assert cm["selection_check"]["timeomni_valid_on_both"] == pytest.approx(2.0)
+
+    # Figure 2 includes batch-size caveat dynamically when ID batch sizes differ.
+    analysis = t3.compute_analysis(cfg)
+    diff_svg = t3f.render_paired_diff_svg(analysis)
+    assert "ID batch sizes differed (TO 8 vs QW 32)" in diff_svg
+
+    # Guard: mismatched gold response raises AnalysisError.
+    tampered_ans = qw_run.answers[0]
+    bad_q = tampered_ans.question.model_copy(update={"response": "[999]"})
+    bad_qw = t3.LoadedRun(
+        qw_run.model,
+        qw_run.split,
+        qw_run.status,
+        qw_run.run_settings,
+        (dataclasses.replace(tampered_ans, question=bad_q), *qw_run.answers[1:]),
+        qw_run.official_sha256,
+    )
+    with pytest.raises(t3.AnalysisError, match="gold response differs"):
+        t3.cross_model_comparison([to_run, bad_qw], bootstrap_samples=50, seed=42)
+
+    # Partial overlap intersects cleanly on common answered question_ids.
+    short_qw = t3.LoadedRun(
+        qw_run.model,
+        qw_run.split,
+        qw_run.status,
+        qw_run.run_settings,
+        qw_run.answers[:-1],
+        qw_run.official_sha256,
+    )
+    partial_cm = t3.cross_model_comparison([to_run, short_qw], bootstrap_samples=50, seed=42)["id"]
+    assert partial_cm["n_common"] == 417
+    assert t3.cross_model_comparison([to_run], bootstrap_samples=50, seed=42) == {}
