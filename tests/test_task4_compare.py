@@ -74,6 +74,7 @@ def test_price_rule_and_random_rate():
         ("1.2 + 3.4 = 4.6", True),
         ("2.0 kWh + 1.5 kWh = 3.5 kWh", True),
         ("saving = 0.54", False),
+        ("1.2 + 3.4 kWh without a result", False),
         ("hours 16 and 19 fit the peak", False),
     ],
 )

@@ -5,7 +5,9 @@ there, and scores are never changed here. For each run this module reports
 
 * the Wilson 95 % interval and the standard error of the accuracy;
 * **discharge hours** of the chosen option: ``Discharge:{16,19}`` lists two hours, but an answer may
-  count the whole interval (a span) or replace a listed hour by another one. Found by a text check;
+  count the whole interval (a span) or replace a listed hour by another one. Found by a text check.
+  An option such as ``{15,16}`` has no hour in between and can't be read as a span, so the two
+  readings are also compared for options with a gap only;
 * **loads**: whether the loads written for the peak hours are the ones the answer's own forecast
   method gives (last day, or the larger of the two days), and if not, whether they are the right
   values moved by exactly one hour;
@@ -24,10 +26,13 @@ there, and scores are never changed here. For each run this module reports
 
 The checks were designed after reading answers of TimeOmni-1-7B, so they are descriptive. They
 follow its answer layout (``Step 1`` … ``Option A:``); what can't be read is counted, not guessed.
+For a model outside :data:`TEXT_CHECK_MODELS` the hours and loads are not reported: other layouts
+are misread, for example a whole period described in words counts as the listed hours.
 
-Run: ``python -m timeomni_t3.hamidreza.task4_errors --config configs/e0_reproduction.yaml``.
-Add ``--set "model.names=[timeomni-1-7b]"`` while the Qwen runs are not scored. Writes
-``task4_errors.md`` and ``.json`` next to the ``task4_analysis`` output (not tracked).
+Run: ``python -m timeomni_t3.hamidreza.task4_errors --config configs/e0_reproduction.yaml
+--set "model.names=[timeomni-1-7b]"`` for the tables in ``notes/hamidreza``. Without ``--set`` both
+models are read. Writes ``task4_errors.md`` and ``.json`` next to the ``task4_analysis`` output
+(not tracked).
 """
 
 from __future__ import annotations
@@ -56,6 +61,9 @@ FORECASTS: dict[str, Callable[[float, float], float]] = {
     "larger": max,
 }
 TOLERANCE = 0.006  # the loads have two decimals
+TEXT_CHECK_MODELS = frozenset({"timeomni-1-7b"})
+"""Models whose answer layout the text checks of hours and loads were written for."""
+TEXT_CHECKS = ("span", "span_gap", "wrong_with_span", "loads")
 
 SPAN, LISTED, SLIP = "span", "listed", "slip"
 SUBSTITUTED = "substituted"
@@ -312,6 +320,12 @@ class Reading:
         return load_copying(self.problem, self.method, self.stated)
 
     @property
+    def has_gap(self) -> bool:
+        """Hours lie between the listed discharge hours, so a span differs from the list."""
+        listed = self.problem.options[self.letter].discharge
+        return span(listed) != listed
+
+    @property
     def gold(self) -> str:
         return self.answer.question.response
 
@@ -434,6 +448,7 @@ def summarise_run(answers: Sequence[Answer]) -> dict[str, Any]:
     valid = sum(a.cls in ("correct", "incorrect") for a in answers)
     correct = sum(a.cls == "correct" for a in answers)
     n = len(readings)
+    gap = [r for r in readings if r.has_gap]
     wrong_span = [r for r in readings if r.hours == SPAN and r.answer.cls == "incorrect"]
     exact = Counter(
         "unreadable" if best is None else "yes" if best == [r.gold] else "no"
@@ -452,6 +467,12 @@ def summarise_run(answers: Sequence[Answer]) -> dict[str, Any]:
             "read as listed": _share([r for r in readings if r.hours == LISTED], n),
             "an hour substituted": _share([r for r in readings if r.hours == SUBSTITUTED], n),
             "not readable": _share([r for r in readings if r.hours is None], n),
+        },
+        "span_gap": {
+            "read as a span": _share([r for r in gap if r.hours == SPAN], len(gap)),
+            "read as listed": _share([r for r in gap if r.hours == LISTED], len(gap)),
+            "an hour substituted": _share([r for r in gap if r.hours == SUBSTITUTED], len(gap)),
+            "not readable": _share([r for r in gap if r.hours is None], len(gap)),
         },
         "wrong_with_span": {
             "n": len(wrong_span),
@@ -495,7 +516,7 @@ def sampled_errors(
                 **w,
                 "error_type": kind,
                 "hour_reading": known,
-                "text_check_hours": r.hours if r else None,
+                "text_check_hours": r.hours if r and key[0] in TEXT_CHECK_MODELS else None,
                 "gold_with_listed_hours_and_correct_loads": (
                     None if r is None or known is None or fixed is None else fixed == [r.gold]
                 ),
@@ -515,8 +536,12 @@ def analyse(cfg: ExperimentConfig, *, out: Path, allow_missing: bool = False, k:
         for m in cfg.model.names
         for s in cfg.data.splits
     }
+    summaries = {f"{m}/{s}": summarise_run(a) for (m, s), a in runs.items()}
+    for (m, _), summary in zip(runs, summaries.values(), strict=True):
+        if m not in TEXT_CHECK_MODELS:
+            summary.update(dict.fromkeys(TEXT_CHECKS))
     result = {
-        "runs": {f"{m}/{s}": summarise_run(a) for (m, s), a in runs.items()},
+        "runs": summaries,
         "sample": sampled_errors(runs, k=k, seed=cfg.experiment.seed),
         "seed": cfg.experiment.seed,
     }
@@ -563,19 +588,30 @@ def render(result: dict[str, Any]) -> str:
         interval = "n/a" if ci is None else f"{ci[0]:.1f}–{ci[1]:.1f}"
         rows.append([name, r["valid"], _pct(r["accuracy"]), interval, _pct(r["standard_error"])])
     lines += _table(["run", "valid", "accuracy %", "Wilson 95 %", "standard error"], rows)
+    checked = {name: r for name, r in runs.items() if r["span"] is not None}
+    skipped = [name for name in runs if name not in checked]
+    if skipped:
+        lines += [
+            (
+                f"Hours and loads are not reported for {', '.join(skipped)}: the text checks "
+                "follow another answer layout and misread these answers."
+            ),
+            "",
+        ]
     for key, title in (
         ("span", "Discharge hours of the chosen option"),
+        ("span_gap", "Discharge hours, only chosen options with a gap between the hours"),
         ("loads", "Loads written for the peak hours"),
     ):
         lines += [f"## {title}", ""]
         rows = [
             [name, k, v["n"], _pct(v["share"]), _pct(v["accuracy"])]
-            for name, r in runs.items()
+            for name, r in checked.items()
             for k, v in r[key].items()
         ]
         lines += _table(["run", "group", "n", "share %", "accuracy %"], rows)
     lines += ["## Wrong answers that read a span", ""]
-    rows = [[name, *r["wrong_with_span"].values()] for name, r in runs.items()]
+    rows = [[name, *r["wrong_with_span"].values()] for name, r in checked.items()]
     lines += _table(
         [
             "run",

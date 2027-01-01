@@ -278,6 +278,28 @@ def test_only_the_calculation_in_step_3_is_read():
     assert te.hours_read(text + "Option A:\nDischarge: 15,19", "A", option) == te.LISTED
 
 
+def test_the_last_step_3_counts():
+    text = "Step 3. Draft.\nOption A:\nDischarge: 15,16,17,18,19\nStep 3. Compare.\n"
+    option = te.Option(frozenset({1}), frozenset({15, 19}))
+    assert te.hours_read(text + "Option A:\nDischarge: 15,19", "A", option) == te.LISTED
+
+
+@pytest.mark.parametrize(
+    ("change", "result"),
+    [(0.005, "right"), (0.01, "other"), (0.5, "other"), (1.0, "one hour off")],
+)
+def test_loads_match_to_two_decimals(change, result):
+    loads = {h: h + change for h in range(15, 20)}
+    assert _read("A", SPAN_A, loads=loads).loads == result
+
+
+def test_loads_moved_to_an_earlier_hour_are_one_hour_off():
+    early = {h: float(h - 1) for h in range(15, 20)}
+    assert _read("A", SPAN_A, loads=early).loads == "one hour off"
+    two = {h: float(h - 2) for h in range(15, 20)}
+    assert _read("A", SPAN_A, loads=two).loads == "other"
+
+
 def test_forecast_method_and_loads():
     assert _read("A", SPAN_A).method == "last day"
     r = _read("A", SPAN_A, method="taking the maximum of both days")
@@ -415,13 +437,46 @@ def test_sufficiency_table_counts_each_error_once():
 
 
 def test_recorded_readings_are_the_two_samples_of_fifteen():
-    assert {k: len(v) for k, v in te.HOUR_READING.items()} == {
-        ("timeomni-1-7b", "id"): 15,
-        ("timeomni-1-7b", "ood"): 15,
+    found = {
+        (split, reading): sorted(int(q) for q, r in known.items() if r == reading)
+        for (_, split), known in te.HOUR_READING.items()
+        for reading in (te.SPAN, te.LISTED, te.SLIP)
+    }
+    assert found == {
+        ("id", te.SPAN): [28, 36, 39, 57, 78, 100, 114, 163, 168, 170],
+        ("id", te.LISTED): [44, 142, 156, 175],
+        ("id", te.SLIP): [187],
+        ("ood", te.SPAN): [136, 200, 202, 232, 238, 249, 257, 263, 267, 270],
+        ("ood", te.LISTED): [175, 193, 250],
+        ("ood", te.SLIP): [16, 76],
     }
 
 
 # ---------------------------------------------------------------- summary and command
+
+
+def test_wrong_with_span_leaves_out_right_answers():
+    s = te.summarise_run([_answer("A", SPAN_A, q=_question(gold="A")), _answer("A", SPAN_A)])
+    assert s["span"]["read as a span"]["n"] == 2
+    assert (s["wrong_with_span"]["n"], s["wrong_with_span"]["of_wrong"]) == (1, 1)
+
+
+def test_readings_compared_for_options_with_a_gap_only():
+    # A = {15,19} has a gap, B = {17,18} has none and can only be read as listed.
+    answers = [
+        _answer("A", SPAN_A),
+        _answer("A", [15, 19], q=_question(gold="A")),
+        _answer("B", [17, 18]),
+        _answer("B", [17, 18]),
+    ]
+    s = te.summarise_run(answers)
+    assert s["span"]["read as listed"]["n"] == 3
+    assert {k: (v["n"], v["share"], v["accuracy"]) for k, v in s["span_gap"].items()} == {
+        "read as a span": (1, 50.0, 0.0),
+        "read as listed": (1, 50.0, 100.0),
+        "an hour substituted": (0, 0.0, None),
+        "not readable": (0, 0.0, None),
+    }
 
 
 def test_run_summary():
@@ -512,6 +567,20 @@ def test_command_writes_the_report_and_leaves_scores_alone(sets, capsys):
     assert "| timeomni-1-7b/id | 1 | 1 | 1 | 0 | 0 |" in md
     assert "in 1 of 1 classified answers" in md
     assert scores.read_bytes() == before and "wrote" in capsys.readouterr().out
+
+
+def test_hours_and_loads_are_reported_for_checked_models_only(sets, monkeypatch):
+    args, cfg = sets
+    assert {"timeomni-1-7b"} == te.TEXT_CHECK_MODELS
+    monkeypatch.setattr(te, "TEXT_CHECK_MODELS", frozenset())
+    assert te.main(args) == 0
+    out = cfg.run_dir / "task4_analysis"
+    result = json.loads((out / "task4_errors.json").read_text())
+    assert all(r[k] is None for r in result["runs"].values() for k in te.TEXT_CHECKS)
+    assert {s["text_check_hours"] for s in result["sample"]} == {None}
+    md = (out / "task4_errors.md").read_text()
+    assert "not reported for timeomni-1-7b/id, timeomni-1-7b/ood" in md
+    assert "read as" not in md and "| timeomni-1-7b/id | 4 | 75.0 |" in md  # accuracy stays
 
 
 def test_command_reports_a_missing_run(sets, capsys):
