@@ -1,1 +1,7 @@
 person,model,benchmark,extension,condition,level,seed,task,split,n,metric,score,success_rate,runtime_min
+parsa,timeomni-1-7b,tsrbench,B,zero_shot,na,42,scenario_understanding,test,350,acc_valid,30.7692,96.5714,35.13
+parsa,qwen2.5-7b-instruct,tsrbench,B,zero_shot,na,42,scenario_understanding,test,350,acc_valid,34.0974,99.7143,32.67
+parsa,timeomni-1-7b,tsrbench,B,no_numbers,none,42,scenario_understanding,test,350,acc_valid,26.8437,96.8571,115.58
+parsa,qwen2.5-7b-instruct,tsrbench,B,no_numbers,none,42,scenario_understanding,test,350,acc_valid,27.1429,100.0,21.94
+parsa,timeomni-1-7b,tsrbench,B,few_shot,na,42,scenario_understanding,test,273,acc_valid,35.7977,94.1392,120.71
+parsa,qwen2.5-7b-instruct,tsrbench,B,few_shot,na,42,scenario_understanding,test,273,acc_valid,36.63,100.0,15.6
