@@ -1,46 +1,80 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="340" viewBox="0 0 840 340">
-  <rect width="840" height="340" fill="#ffffff" />
-  <text x="28.0" y="32.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="14.0" font-weight="bold" fill="#191919" text-anchor="start">Qualitative Error Categories in 30 Sampled Poor Valid Forecasts (TimeOmni-1-7B)</text>
-  <text x="28.0" y="51.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="10.2" font-weight="normal" fill="#5c6470" text-anchor="start">Descriptive upper-tail sample (15 ID, 15 OOD; seed 42) — illustrates observed failure types, not the overall error distribution.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="404" viewBox="0 0 960 404">
+  <rect width="960" height="404" fill="#ffffff" />
+  <text x="28.0" y="32.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="14.0" font-weight="bold" fill="#191919" text-anchor="start">Qualitative Error Categories in Sampled Poor Valid Forecasts (total n=60)</text>
+  <text x="28.0" y="51.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="10.0" font-weight="normal" fill="#5c6470" text-anchor="start">Descriptive upper-tail qualitative samples (TimeOmni-1-7B n=30, Qwen2.5-7B-Instruct n=30; seed 42) — not the overall error distribution.</text>
   <rect x="28" y="65" width="12" height="12" rx="2" fill="#257de0" />
-  <text x="46.0" y="75.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="start">ID sample (n=15)</text>
-  <rect x="172" y="65" width="12" height="12" rx="2" fill="#f47230" />
-  <text x="190.0" y="75.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="start">OOD sample (n=15)</text>
-  <line x1="278.0" y1="94.0" x2="278.0" y2="288.0" stroke="#e5e8ec" stroke-width="1.0" />
-  <text x="278.0" y="303.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#5c6470" text-anchor="middle">0</text>
-  <line x1="422.0" y1="94.0" x2="422.0" y2="288.0" stroke="#e5e8ec" stroke-width="1.0" />
-  <text x="422.0" y="303.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#5c6470" text-anchor="middle">5</text>
-  <line x1="566.0" y1="94.0" x2="566.0" y2="288.0" stroke="#e5e8ec" stroke-width="1.0" />
-  <text x="566.0" y="303.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#5c6470" text-anchor="middle">10</text>
-  <line x1="710.0" y1="94.0" x2="710.0" y2="288.0" stroke="#e5e8ec" stroke-width="1.0" />
-  <text x="710.0" y="303.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#5c6470" text-anchor="middle">15</text>
-  <line x1="278.0" y1="94.0" x2="278.0" y2="288.0" stroke="#5c6470" stroke-width="1.1" />
-  <text x="268.0" y="121.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="10.0" font-weight="normal" fill="#191919" text-anchor="end">Diurnal phase / clock-hour shift</text>
-  <rect x="278.0" y="106.0" width="144.0" height="22.0" fill="#257de0" />
-  <text x="350.0" y="121.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">5</text>
-  <rect x="422.0" y="106.0" width="288.0" height="22.0" fill="#f47230" />
-  <text x="566.0" y="121.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">10</text>
-  <text x="718.0" y="121.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="start">15  (5 ID, 10 OOD)</text>
-  <text x="268.0" y="159.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="10.0" font-weight="normal" fill="#191919" text-anchor="end">Upward scale drift / event overshoot</text>
-  <rect x="278.0" y="144.0" width="115.2" height="22.0" fill="#257de0" />
-  <text x="335.6" y="159.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
-  <rect x="393.2" y="144.0" width="115.2" height="22.0" fill="#f47230" />
-  <text x="450.8" y="159.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
-  <text x="516.4" y="159.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="start">8  (4 ID, 4 OOD)</text>
-  <text x="268.0" y="197.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="10.0" font-weight="normal" fill="#191919" text-anchor="end">Timing / shape mismatch</text>
-  <rect x="278.0" y="182.0" width="86.4" height="22.0" fill="#257de0" />
-  <text x="321.2" y="197.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">3</text>
-  <rect x="364.4" y="182.0" width="28.8" height="22.0" fill="#f47230" />
-  <text x="378.8" y="197.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">1</text>
-  <text x="401.2" y="197.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="start">4  (3 ID, 1 OOD)</text>
-  <text x="268.0" y="235.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="10.0" font-weight="normal" fill="#191919" text-anchor="end">Under-prediction / damped amplitude</text>
-  <rect x="278.0" y="220.0" width="57.6" height="22.0" fill="#257de0" />
-  <text x="306.8" y="235.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">2</text>
-  <text x="343.6" y="235.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="start">2  (2 ID, 0 OOD)</text>
-  <text x="268.0" y="273.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="10.0" font-weight="normal" fill="#191919" text-anchor="end">Missed scheduled event spike</text>
-  <rect x="278.0" y="258.0" width="28.8" height="22.0" fill="#257de0" />
-  <text x="292.4" y="273.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">1</text>
-  <text x="314.8" y="273.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="start">1  (1 ID, 0 OOD)</text>
-  <text x="28.0" y="326.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.0" font-weight="normal" fill="#5c6470" text-anchor="start">Note: Independent full-OOD diagnostic flags 123/400 (30.8%) valid forecasts (vs 0/400 gold) as half-day phase-aligned.</text>
+  <text x="46.0" y="75.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.6" font-weight="normal" fill="#191919" text-anchor="start">ID sample</text>
+  <rect x="134" y="65" width="12" height="12" rx="2" fill="#f47230" />
+  <text x="152.0" y="75.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.6" font-weight="normal" fill="#191919" text-anchor="start">OOD sample</text>
+  <text x="238.0" y="137.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="end">Diurnal phase / clock-hour shift</text>
+  <text x="238.0" y="175.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="end">Monotonic / linear ramp</text>
+  <text x="238.0" y="213.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="end">Upward scale drift / overshoot</text>
+  <text x="238.0" y="251.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="end">Under-prediction / flat or damped</text>
+  <text x="238.0" y="289.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="end">Timing / shape mismatch</text>
+  <text x="238.0" y="327.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="normal" fill="#191919" text-anchor="end">Missed scheduled event spike</text>
+  <text x="248.0" y="100.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="10.5" font-weight="bold" fill="#191919" text-anchor="start">TimeOmni-1-7B (n=30: 15 ID, 15 OOD)</text>
+  <line x1="248.0" y1="110.0" x2="248.0" y2="342.0" stroke="#e5e8ec" stroke-width="1.0" />
+  <text x="248.0" y="357.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.0" font-weight="normal" fill="#5c6470" text-anchor="middle">0</text>
+  <line x1="314.8" y1="110.0" x2="314.8" y2="342.0" stroke="#e5e8ec" stroke-width="1.0" />
+  <text x="314.8" y="357.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.0" font-weight="normal" fill="#5c6470" text-anchor="middle">5</text>
+  <line x1="381.5" y1="110.0" x2="381.5" y2="342.0" stroke="#e5e8ec" stroke-width="1.0" />
+  <text x="381.5" y="357.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.0" font-weight="normal" fill="#5c6470" text-anchor="middle">10</text>
+  <line x1="448.2" y1="110.0" x2="448.2" y2="342.0" stroke="#e5e8ec" stroke-width="1.0" />
+  <text x="448.2" y="357.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.0" font-weight="normal" fill="#5c6470" text-anchor="middle">15</text>
+  <line x1="515.0" y1="110.0" x2="515.0" y2="342.0" stroke="#e5e8ec" stroke-width="1.0" />
+  <text x="515.0" y="357.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.0" font-weight="normal" fill="#5c6470" text-anchor="middle">20</text>
+  <line x1="248.0" y1="110.0" x2="248.0" y2="342.0" stroke="#5c6470" stroke-width="1.1" />
+  <rect x="248.0" y="122.0" width="66.8" height="22.0" fill="#257de0" />
+  <text x="281.4" y="137.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="bold" fill="#ffffff" text-anchor="middle">5</text>
+  <rect x="314.8" y="122.0" width="133.5" height="22.0" fill="#f47230" />
+  <text x="381.5" y="137.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="bold" fill="#ffffff" text-anchor="middle">10</text>
+  <text x="454.2" y="137.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#191919" text-anchor="start">15 (5/10)</text>
+  <text x="254.0" y="175.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#191919" text-anchor="start">0 (0/0)</text>
+  <rect x="248.0" y="198.0" width="53.4" height="22.0" fill="#257de0" />
+  <text x="274.7" y="213.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
+  <rect x="301.4" y="198.0" width="53.4" height="22.0" fill="#f47230" />
+  <text x="328.1" y="213.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
+  <text x="360.8" y="213.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#191919" text-anchor="start">8 (4/4)</text>
+  <rect x="248.0" y="236.0" width="26.7" height="22.0" fill="#257de0" />
+  <text x="261.4" y="251.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="bold" fill="#ffffff" text-anchor="middle">2</text>
+  <text x="280.7" y="251.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#191919" text-anchor="start">2 (2/0)</text>
+  <rect x="248.0" y="274.0" width="40.1" height="22.0" fill="#257de0" />
+  <text x="268.0" y="289.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="bold" fill="#ffffff" text-anchor="middle">3</text>
+  <rect x="288.1" y="274.0" width="13.4" height="22.0" fill="#f47230" />
+  <text x="307.4" y="289.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#191919" text-anchor="start">4 (3/1)</text>
+  <rect x="248.0" y="312.0" width="13.4" height="22.0" fill="#257de0" />
+  <text x="267.4" y="327.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#191919" text-anchor="start">1 (1/0)</text>
+  <text x="618.0" y="100.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="10.5" font-weight="bold" fill="#191919" text-anchor="start">Qwen2.5-7B-Instruct (n=30: 15 ID, 15 OOD)</text>
+  <line x1="618.0" y1="110.0" x2="618.0" y2="342.0" stroke="#e5e8ec" stroke-width="1.0" />
+  <text x="618.0" y="357.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.0" font-weight="normal" fill="#5c6470" text-anchor="middle">0</text>
+  <line x1="684.8" y1="110.0" x2="684.8" y2="342.0" stroke="#e5e8ec" stroke-width="1.0" />
+  <text x="684.8" y="357.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.0" font-weight="normal" fill="#5c6470" text-anchor="middle">5</text>
+  <line x1="751.5" y1="110.0" x2="751.5" y2="342.0" stroke="#e5e8ec" stroke-width="1.0" />
+  <text x="751.5" y="357.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.0" font-weight="normal" fill="#5c6470" text-anchor="middle">10</text>
+  <line x1="818.2" y1="110.0" x2="818.2" y2="342.0" stroke="#e5e8ec" stroke-width="1.0" />
+  <text x="818.2" y="357.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.0" font-weight="normal" fill="#5c6470" text-anchor="middle">15</text>
+  <line x1="885.0" y1="110.0" x2="885.0" y2="342.0" stroke="#e5e8ec" stroke-width="1.0" />
+  <text x="885.0" y="357.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.0" font-weight="normal" fill="#5c6470" text-anchor="middle">20</text>
+  <line x1="618.0" y1="110.0" x2="618.0" y2="342.0" stroke="#5c6470" stroke-width="1.1" />
+  <rect x="618.0" y="122.0" width="13.4" height="22.0" fill="#f47230" />
+  <text x="637.4" y="137.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#191919" text-anchor="start">1 (0/1)</text>
+  <rect x="618.0" y="160.0" width="53.4" height="22.0" fill="#257de0" />
+  <text x="644.7" y="175.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
+  <rect x="671.4" y="160.0" width="160.2" height="22.0" fill="#f47230" />
+  <text x="751.5" y="175.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="bold" fill="#ffffff" text-anchor="middle">12</text>
+  <text x="837.6" y="175.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#191919" text-anchor="start">16 (4/12)</text>
+  <rect x="618.0" y="198.0" width="40.0" height="22.0" fill="#257de0" />
+  <text x="638.0" y="213.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="bold" fill="#ffffff" text-anchor="middle">3</text>
+  <rect x="658.0" y="198.0" width="26.7" height="22.0" fill="#f47230" />
+  <text x="671.4" y="213.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="bold" fill="#ffffff" text-anchor="middle">2</text>
+  <text x="690.8" y="213.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#191919" text-anchor="start">5 (3/2)</text>
+  <rect x="618.0" y="236.0" width="80.1" height="22.0" fill="#257de0" />
+  <text x="658.0" y="251.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="bold" fill="#ffffff" text-anchor="middle">6</text>
+  <text x="704.1" y="251.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#191919" text-anchor="start">6 (6/0)</text>
+  <rect x="618.0" y="274.0" width="13.4" height="22.0" fill="#257de0" />
+  <text x="637.4" y="289.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#191919" text-anchor="start">1 (1/0)</text>
+  <rect x="618.0" y="312.0" width="13.4" height="22.0" fill="#257de0" />
+  <text x="637.4" y="327.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="9.2" font-weight="normal" fill="#191919" text-anchor="start">1 (1/0)</text>
+  <text x="28.0" y="390.0" font-family="DejaVu Sans, Liberation Sans, Arial, Helvetica, sans-serif" font-size="8.9" font-weight="normal" fill="#5c6470" text-anchor="start">Full-OOD phase-alignment diagnostic (vs 0% gold): TimeOmni-1-7B 123/400 (30.8%); Qwen2.5-7B-Instruct 6/252 (2.4%). Bar labels show total (ID/OOD).</text>
 </svg>

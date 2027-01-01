@@ -663,13 +663,14 @@ def _rank(seed: int, *parts: str) -> str:
 def poor_sample(
     runs: Sequence[LoadedRun], *, k: int = 30, seed: int = 42, quantile: float = 0.75
 ) -> list[dict[str, Any]]:
-    """Select about ``k`` poor valid forecasts deterministically across available runs.
+    """Select about ``k`` poor valid forecasts **per model** deterministically across splits.
 
-    Within each available run, candidates are valid forecasts in the upper MAE tail
+    Grouping by model ensures adding a second model (e.g., ``qwen2.5-7b-instruct``) never
+    perturbs the previously sampled forecasts of ``timeomni-1-7b`` (15 ID + 15 OOD per model
+    for ``k = 30``). Within each run, candidates are valid forecasts in the upper MAE tail
     (``MAE >= quantile`` of valid MAE for that run, falling back to all valid forecasts when
-    fewer than the run's quota fall in the tail). Candidates are ranked by
-    ``sha256(f"{seed}:{model}:{split}:{question_id}")`` so selection is independent of input
-    file order and reproducible across machines.
+    fewer than the run's quota fall in the tail) ranked by
+    ``sha256(f"{seed}:{model}:{split}:{question_id}")``.
     """
     active = sorted(
         (r for r in runs if r.status != "pending"),
@@ -677,45 +678,51 @@ def poor_sample(
     )
     if not active or k <= 0:
         return []
-    quotas = [k // len(active) + (i < k % len(active)) for i in range(len(active))]
+    by_model: dict[str, list[LoadedRun]] = defaultdict(list)
+    for r in active:
+        by_model[r.model].append(r)
+
     selected: list[dict[str, Any]] = []
-    for run, quota in zip(active, quotas, strict=True):
-        valid = [a for a in run.answers if a.cls == "valid"]
-        if not valid or quota <= 0:
-            continue
-        threshold = float(np.quantile([a.eval.upstream_reward for a in valid], quantile))
-        tail = [a for a in valid if a.eval.upstream_reward >= threshold]
-        pool = tail if len(tail) >= quota else valid
-        ranked = sorted(
-            pool,
-            key=lambda a: _rank(seed, run.model, run.split, a.question.question_id),
-        )
-        chosen = sorted(
-            ranked[:quota],
-            key=lambda a: (-a.eval.upstream_reward, a.question.question_id),
-        )
-        for a in chosen:
-            pred_vals = a.eval.pred_values or ()
-            pred_mean = float(np.mean(pred_vals)) if pred_vals else None
-            selected.append(
-                {
-                    "model": run.model,
-                    "split": run.split,
-                    "run_status": run.status,
-                    "question_id": a.question.question_id,
-                    "domain": a.domain,
-                    "horizon": a.horizon_label,
-                    "history_horizon": a.history_horizon_label,
-                    "event_presence": a.event_presence,
-                    "mae": a.eval.upstream_reward,
-                    "tail_threshold_mae": threshold,
-                    "gold_mean": a.gold_mean,
-                    "pred_mean": pred_mean,
-                    "gold": a.question.response,
-                    "predicted": a.eval.raw_answer,
-                    "error_type": "",
-                }
+    for model in sorted(by_model):
+        model_runs = by_model[model]
+        quotas = [k // len(model_runs) + (i < k % len(model_runs)) for i in range(len(model_runs))]
+        for run, quota in zip(model_runs, quotas, strict=True):
+            valid = [a for a in run.answers if a.cls == "valid"]
+            if not valid or quota <= 0:
+                continue
+            threshold = float(np.quantile([a.eval.upstream_reward for a in valid], quantile))
+            tail = [a for a in valid if a.eval.upstream_reward >= threshold]
+            pool = tail if len(tail) >= quota else valid
+            ranked = sorted(
+                pool,
+                key=lambda a: _rank(seed, run.model, run.split, a.question.question_id),
             )
+            chosen = sorted(
+                ranked[:quota],
+                key=lambda a: (-a.eval.upstream_reward, a.question.question_id),
+            )
+            for a in chosen:
+                pred_vals = a.eval.pred_values or ()
+                pred_mean = float(np.mean(pred_vals)) if pred_vals else None
+                selected.append(
+                    {
+                        "model": run.model,
+                        "split": run.split,
+                        "run_status": run.status,
+                        "question_id": a.question.question_id,
+                        "domain": a.domain,
+                        "horizon": a.horizon_label,
+                        "history_horizon": a.history_horizon_label,
+                        "event_presence": a.event_presence,
+                        "mae": a.eval.upstream_reward,
+                        "tail_threshold_mae": threshold,
+                        "gold_mean": a.gold_mean,
+                        "pred_mean": pred_mean,
+                        "gold": a.question.response,
+                        "predicted": a.eval.raw_answer,
+                        "error_type": "",
+                    }
+                )
     return selected
 
 
@@ -1062,6 +1069,205 @@ def phase_alignment_diagnostic(answers: Sequence[Answer]) -> dict[str, Any]:
     }
 
 
+def _paired_slice(
+    pairs: Sequence[tuple[Answer, Answer]],
+    *,
+    split: str,
+    use_corrected: bool,
+    bootstrap_samples: int,
+    ci_level: float,
+    seed: int,
+) -> dict[str, Any]:
+    """Paired MAE comparison for ``(model_a, model_b)`` on identical questions (``a − b``)."""
+    if not pairs:
+        return {
+            "n": 0,
+            "n_clusters": 0,
+            "timeomni_mae": None,
+            "qwen_mae": None,
+            "diff_mae": None,
+            "diff_item_ci": None,
+            "diff_cluster_ci": None,
+            "timeomni_wins": 0,
+            "ties": 0,
+            "qwen_wins": 0,
+            "timeomni_win_rate_pct": None,
+            "tie_rate_pct": None,
+            "qwen_win_rate_pct": None,
+            "mean_pearson_timeomni": None,
+            "mean_pearson_qwen": None,
+        }
+
+    a_vals = np.array(
+        [a.eval.corrected_error if use_corrected else a.eval.upstream_reward for a, _ in pairs],
+        dtype=float,
+    )
+    b_vals = np.array(
+        [b.eval.corrected_error if use_corrected else b.eval.upstream_reward for _, b in pairs],
+        dtype=float,
+    )
+    diffs = a_vals - b_vals
+    d_mean, d_lo, d_hi = stats.mean_ci(diffs, n=bootstrap_samples, level=ci_level, seed=seed)
+    clusters = assign_clusters([a for a, _ in pairs], split)
+    _, dc_lo, dc_hi = cluster_bootstrap_ci(
+        [[float(diffs[i]) for i in g] for g in clusters],
+        n=bootstrap_samples,
+        level=ci_level,
+        seed=seed,
+    )
+
+    ties = int(
+        sum(
+            math.isclose(float(x), float(y), rel_tol=1e-9, abs_tol=1e-9)
+            for x, y in zip(a_vals, b_vals, strict=True)
+        )
+    )
+    a_wins = int(
+        sum(
+            not math.isclose(float(x), float(y), rel_tol=1e-9, abs_tol=1e-9) and float(x) < float(y)
+            for x, y in zip(a_vals, b_vals, strict=True)
+        )
+    )
+    b_wins = int(len(pairs) - a_wins - ties)
+
+    mean_r_a: float | None = None
+    mean_r_b: float | None = None
+    if not use_corrected:
+        mean_r_a = float(
+            np.mean([pearson_r(a.eval.pred_values or (), a.gold_values) for a, _ in pairs])
+        )
+        mean_r_b = float(
+            np.mean([pearson_r(b.eval.pred_values or (), b.gold_values) for _, b in pairs])
+        )
+
+    n = len(pairs)
+    return {
+        "n": n,
+        "n_clusters": len(clusters),
+        "timeomni_mae": float(a_vals.mean()),
+        "qwen_mae": float(b_vals.mean()),
+        "diff_mae": d_mean,
+        "diff_item_ci": [d_lo, d_hi],
+        "diff_cluster_ci": [dc_lo, dc_hi],
+        "timeomni_wins": a_wins,
+        "ties": ties,
+        "qwen_wins": b_wins,
+        "timeomni_win_rate_pct": 100.0 * a_wins / n,
+        "tie_rate_pct": 100.0 * ties / n,
+        "qwen_win_rate_pct": 100.0 * b_wins / n,
+        "mean_pearson_timeomni": mean_r_a,
+        "mean_pearson_qwen": mean_r_b,
+    }
+
+
+def cross_model_comparison(
+    runs: Sequence[LoadedRun],
+    *,
+    bootstrap_samples: int = 10000,
+    ci_level: float = 0.95,
+    seed: int = 42,
+) -> dict[str, dict[str, Any]]:
+    """Paired ``TimeOmni-1-7B`` vs ``Qwen2.5-7B-Instruct`` comparison per split.
+
+    Matches identical ``question_id``s and verifies equal gold ``response``s. Reports both
+    the full common answered set (corrected overall MAE) and the mutually valid intersection,
+    plus validity overlap / McNemar test, model-specific valid-subset selection checks, and
+    any inference batch-size mismatch between the two runs.
+    """
+    by_key = {(r.model, r.split): r for r in runs if r.status != "pending"}
+    out: dict[str, dict[str, Any]] = {}
+    for split in ("id", "ood"):
+        r_to = by_key.get(("timeomni-1-7b", split))
+        r_qw = by_key.get(("qwen2.5-7b-instruct", split))
+        if r_to is None or r_qw is None:
+            continue
+
+        to_map = {a.question.question_id: a for a in r_to.answers if a.cls != "missing"}
+        qw_map = {a.question.question_id: a for a in r_qw.answers if a.cls != "missing"}
+        common_ids = sorted(set(to_map) & set(qw_map))
+        pairs: list[tuple[Answer, Answer]] = []
+        for qid in common_ids:
+            a, b = to_map[qid], qw_map[qid]
+            if a.question.response != b.question.response:
+                raise AnalysisError(
+                    f"cross-model pairing ({split}, {qid}): gold response differs between models"
+                )
+            pairs.append((a, b))
+
+        to_v = np.array([a.cls == "valid" for a, _ in pairs], dtype=bool)
+        qw_v = np.array([b.cls == "valid" for _, b in pairs], dtype=bool)
+        both_valid = [(a, b) for a, b in pairs if a.cls == "valid" and b.cls == "valid"]
+        to_only = [a for a, b in pairs if a.cls == "valid" and b.cls != "valid"]
+        qw_only = [b for a, b in pairs if a.cls != "valid" and b.cls == "valid"]
+        neither = sum(a.cls != "valid" and b.cls != "valid" for a, b in pairs)
+
+        _, _, mcnemar_p = stats.mcnemar(qw_v, to_v) if pairs else (0, 0, 1.0)
+        n_common = len(pairs)
+        sr_to = 100.0 * float(to_v.mean()) if n_common else None
+        sr_qw = 100.0 * float(qw_v.mean()) if n_common else None
+        delta_sr_pp = (sr_to - sr_qw) if sr_to is not None and sr_qw is not None else None
+
+        def _mean_sn(xs: Sequence[Answer]) -> float | None:
+            vals = [x.seasonal_naive_mae for x in xs if x.seasonal_naive_mae is not None]
+            return float(np.mean(vals)) if vals else None
+
+        bs_to = r_to.run_settings.inference.get("batch_size") if r_to.run_settings else None
+        bs_qw = r_qw.run_settings.inference.get("batch_size") if r_qw.run_settings else None
+
+        out[split] = {
+            "split": split,
+            "n_common": n_common,
+            "both_valid": len(both_valid),
+            "timeomni_only_valid": len(to_only),
+            "qwen_only_valid": len(qw_only),
+            "neither_valid": neither,
+            "timeomni_sr_pct": sr_to,
+            "qwen_sr_pct": sr_qw,
+            "delta_sr_pp": delta_sr_pp,
+            "validity_mcnemar_p": mcnemar_p,
+            "batch_sizes": {"timeomni-1-7b": bs_to, "qwen2.5-7b-instruct": bs_qw},
+            "batch_size_mismatch": bs_to is not None and bs_qw is not None and bs_to != bs_qw,
+            "full_common": _paired_slice(
+                pairs,
+                split=split,
+                use_corrected=True,
+                bootstrap_samples=bootstrap_samples,
+                ci_level=ci_level,
+                seed=seed,
+            ),
+            "mutually_valid": _paired_slice(
+                both_valid,
+                split=split,
+                use_corrected=False,
+                bootstrap_samples=bootstrap_samples,
+                ci_level=ci_level,
+                seed=seed,
+            ),
+            "selection_check": {
+                "timeomni_valid_on_both": (
+                    float(np.mean([a.eval.upstream_reward for a, _ in both_valid]))
+                    if both_valid
+                    else None
+                ),
+                "timeomni_valid_on_to_only": (
+                    float(np.mean([a.eval.upstream_reward for a in to_only])) if to_only else None
+                ),
+                "qwen_valid_on_both": (
+                    float(np.mean([b.eval.upstream_reward for _, b in both_valid]))
+                    if both_valid
+                    else None
+                ),
+                "qwen_valid_on_qw_only": (
+                    float(np.mean([b.eval.upstream_reward for b in qw_only])) if qw_only else None
+                ),
+                "sn24_on_timeomni_valid": _mean_sn([a for a, _ in pairs if a.cls == "valid"]),
+                "sn24_on_qwen_valid": _mean_sn([b for _, b in pairs if b.cls == "valid"]),
+                "sn24_on_both_valid": _mean_sn([a for a, _ in both_valid]),
+            },
+        }
+    return out
+
+
 def _build_run_record(
     run: LoadedRun, *, bootstrap_samples: int, ci_level: float, seed: int
 ) -> dict[str, Any]:
@@ -1106,6 +1312,7 @@ def _build_run_record(
         "max_model_len": (
             run.run_settings.inference.get("max_model_len") if run.run_settings else None
         ),
+        "batch_size": (run.run_settings.inference.get("batch_size") if run.run_settings else None),
         "runtime_min": run.run_settings.runtime_min if run.run_settings else None,
         "summary": s,
         "clustered_ci": clustered_uncertainty(
@@ -1201,6 +1408,9 @@ def compute_analysis(
             )
             for r in loaded
         },
+        "cross_model": cross_model_comparison(
+            loaded, bootstrap_samples=b_samples, ci_level=ci_level, seed=seed
+        ),
         "poor_sample": poor_sample(loaded, k=k, seed=seed),
     }
 
@@ -1435,6 +1645,86 @@ def render(result: dict[str, Any], *, include_raw: bool = False) -> str:
                 f"| {r_txt} |"
             )
 
+    cross_model = result.get("cross_model") or {}
+    if cross_model:
+        lines += [
+            "",
+            "## 4. Paired cross-model comparison (`TimeOmni-1-7B` vs `Qwen2.5-7B-Instruct`)",
+            "",
+            (
+                "Paired on identical `question_id`s with verified identical gold answers. "
+                "`Δ MAE = TimeOmni − Qwen` (negative favors `TimeOmni-1-7B`). Shown separately "
+                "for the full common answered set (corrected overall MAE) and the mutually valid "
+                "intersection. Note: ID runs used different batch sizes (`TimeOmni` 8 vs `Qwen` "
+                "32); OOD used batch size 32 for both."
+            ),
+            "",
+            (
+                f"| split | subset | n | clusters | TimeOmni MAE | Qwen MAE "
+                f"| Δ MAE (TO − QW) | item {level_pct}% CI | cluster {level_pct}% CI "
+                "| TO wins % | ties % | QW wins % | mean r (TO / QW) |"
+            ),
+            "|---|---|---:|---:|---:|---:|---:|---|---|---:|---:|---:|---|",
+        ]
+        for split, cm in cross_model.items():
+            for key, label in (
+                ("mutually_valid", "mutually valid"),
+                ("full_common", "full common (overall)"),
+            ):
+                sl = cm[key]
+                r_txt = (
+                    f"{sl['mean_pearson_timeomni']:.2f} / {sl['mean_pearson_qwen']:.2f}"
+                    if sl["mean_pearson_timeomni"] is not None
+                    and sl["mean_pearson_qwen"] is not None
+                    else "–"
+                )
+                lines.append(
+                    f"| {split.upper()} | {label} | {sl['n']} | {sl['n_clusters']} "
+                    f"| {_fmt(sl['timeomni_mae'], 2)} | {_fmt(sl['qwen_mae'], 2)} "
+                    f"| {_signed(sl['diff_mae'], 2)} | {_ci_str(sl['diff_item_ci'], 2)} "
+                    f"| {_ci_str(sl['diff_cluster_ci'], 2)} "
+                    f"| {_fmt(sl['timeomni_win_rate_pct'], 1)} | {_fmt(sl['tie_rate_pct'], 1)} "
+                    f"| {_fmt(sl['qwen_win_rate_pct'], 1)} | {r_txt} |"
+                )
+        lines += [
+            "",
+            "### 4b. Validity overlap & model-specific valid-subset check",
+            "",
+            (
+                "| split | both valid | TO-only valid | QW-only valid | neither | Δ SR (pp) "
+                "| McNemar p | TO MAE (both / TO-only) | QW MAE (both / QW-only) "
+                "| 24h naive MAE (TO-valid / QW-valid / both) | batch sizes (TO / QW) |"
+            ),
+            "|---|---:|---:|---:|---:|---:|---:|---|---|---|---|",
+        ]
+        for split, cm in cross_model.items():
+            sc = cm["selection_check"]
+            bs = cm["batch_sizes"]
+            p_str = (
+                f"{cm['validity_mcnemar_p']:.2e}"
+                if cm["validity_mcnemar_p"] < 1e-4
+                else f"{cm['validity_mcnemar_p']:.4f}"
+            )
+            to_pair = (
+                f"{_fmt(sc['timeomni_valid_on_both'], 2)} / "
+                f"{_fmt(sc['timeomni_valid_on_to_only'], 2)}"
+            )
+            qw_pair = (
+                f"{_fmt(sc['qwen_valid_on_both'], 2)} / {_fmt(sc['qwen_valid_on_qw_only'], 2)}"
+            )
+            sn_triple = (
+                f"{_fmt(sc['sn24_on_timeomni_valid'], 2)} / "
+                f"{_fmt(sc['sn24_on_qwen_valid'], 2)} / "
+                f"{_fmt(sc['sn24_on_both_valid'], 2)}"
+            )
+            lines.append(
+                f"| {split.upper()} | {cm['both_valid']} | {cm['timeomni_only_valid']} "
+                f"| {cm['qwen_only_valid']} | {cm['neither_valid']} "
+                f"| {_signed(cm['delta_sr_pp'], 1)} | {p_str} "
+                f"| {to_pair} | {qw_pair} | {sn_triple} "
+                f"| {bs['timeomni-1-7b']} / {bs['qwen2.5-7b-instruct']} |"
+            )
+
     phase_rows = [
         (name, r["phase_alignment"])
         for name, r in scored_runs
@@ -1443,7 +1733,7 @@ def render(result: dict[str, Any], *, include_raw: bool = False) -> str:
     if phase_rows:
         lines += [
             "",
-            "## 4. OOD half-day phase-alignment diagnostic",
+            "## 5. OOD half-day phase-alignment diagnostic",
             "",
             (
                 "Evaluated on valid 24h forecasts whose history is offset by 12 hours (`H = 60h`: "
@@ -1469,7 +1759,7 @@ def render(result: dict[str, Any], *, include_raw: bool = False) -> str:
 
     lines += [
         "",
-        "## 5. Invalid-answer classification",
+        "## 6. Invalid-answer classification",
         "",
         "Mutually exclusive partition of all non-valid official Task 3 questions.",
         "",
@@ -1509,10 +1799,10 @@ def render(result: dict[str, Any], *, include_raw: bool = False) -> str:
         lines.append(f"| {name} | {desc} |")
 
     for key, title in (
-        ("by_domain", "6. Breakdown by domain"),
-        ("by_horizon", "7. Breakdown by forecast horizon"),
-        ("by_history_horizon", "8. Breakdown by (history → horizon)"),
-        ("by_event_presence", "9. Breakdown by event presence (past × future)"),
+        ("by_domain", "7. Breakdown by domain"),
+        ("by_horizon", "8. Breakdown by forecast horizon"),
+        ("by_history_horizon", "9. Breakdown by (history → horizon)"),
+        ("by_event_presence", "10. Breakdown by event presence (past × future)"),
     ):
         lines += [
             "",
@@ -1536,12 +1826,12 @@ def render(result: dict[str, Any], *, include_raw: bool = False) -> str:
 
     lines += [
         "",
-        f"## 10. Poor valid forecasts for qualitative analysis (seed {result['seed']})",
+        f"## 11. Poor valid forecasts for qualitative analysis (seed {result['seed']})",
         "",
         (
             "Deterministic sample from the upper MAE quartile (top 25% of valid MAE per run), "
-            "spread evenly across available runs and ranked by SHA-256 of "
-            "`seed:model:split:question_id`."
+            "spread evenly across each model's splits (30 per model: 15 ID, 15 OOD) and ranked "
+            "by SHA-256 of `seed:model:split:question_id`."
             + (
                 " Full outputs and gold sequences are included here (gitignored)."
                 if include_raw
