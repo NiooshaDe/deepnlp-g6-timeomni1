@@ -43,7 +43,7 @@ import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from pydantic import ValidationError
@@ -78,6 +78,7 @@ from timeomni_t3.common.upstream import (
     load_run_settings,
     prediction_files,
     run_settings,
+    upstream_commit,
 )
 from timeomni_t3.erfaneh.remove_context import plan_question, transform
 from timeomni_t3.shared.problem_parser import parse_problem
@@ -820,6 +821,24 @@ def _read_and_verify_predictions_prefix(
     return preds
 
 
+def _checked_out_submodule_commit(cfg: ExperimentConfig) -> str | None:
+    """Return the upstream submodule commit only if ``cfg.upstream.dir`` has its own ``.git``.
+
+    When the submodule is uninitialized (e.g., ``actions/checkout@v4`` without submodules or a
+    CPU-only clone), ``git -C third_party/TimeOmni-1 rev-parse HEAD`` walks up to the parent
+    repository's ``.git`` and returns the parent commit SHA instead of the submodule SHA.
+    Checking for ``<upstream.dir>/.git`` prevents that false parent-repo inheritance.
+    """
+    up_dir = Path(cfg.upstream.dir)
+    if not (up_dir / ".git").exists():
+        return None
+    return upstream_commit(cfg)
+
+
+def _basename_cross_platform(path_str: str) -> str:
+    return PurePosixPath(path_str.replace("\\", "/")).name
+
+
 def _verify_run_settings_match(
     actual: RunSettings,
     expected: RunSettings,
@@ -828,13 +847,13 @@ def _verify_run_settings_match(
 ) -> None:
     actual_id = actual.identity()
     expected_id = expected.identity()
-    # Compare question_file by normalized POSIX path / basename if run across Windows & Colab,
+    # Compare question_file by normalized POSIX basename across Windows & Linux/macOS,
     # while requiring exact match on question_sha256 and all other identity fields.
     mismatches: list[str] = []
     for key, exp_val in expected_id.items():
         act_val = actual_id.get(key)
         if key == "question_file":
-            if Path(str(act_val)).name != Path(str(exp_val)).name:
+            if _basename_cross_platform(str(act_val)) != _basename_cross_platform(str(exp_val)):
                 mismatches.append(f"question_file: {act_val!r} != {exp_val!r}")
             continue
         if key == "upstream_commit" and expected_upstream_commit is None:
@@ -910,10 +929,21 @@ def check_resume_safety(
     except (OSError, ValueError, ValidationError, UpstreamError) as exc:
         raise E3ValidationError(f"{run_dir}: unreadable run.json ({exc})") from exc
 
+    checked_out = _checked_out_submodule_commit(cfg)
+    if (
+        expected_upstream_commit is not None
+        and checked_out is not None
+        and checked_out != expected_upstream_commit
+    ):
+        raise E3ValidationError(
+            f"checked-out upstream submodule commit {checked_out!r} "
+            f"!= expected {expected_upstream_commit!r}"
+        )
+
     expected_settings = run_settings(
         cfg, split=spec.split, model=spec.model, question_file=qfile, prefill=EXPECTED_PREFILL
     )
-    if expected_upstream_commit is not None and expected_settings.upstream_commit is None:
+    if expected_upstream_commit is not None:
         expected_settings = expected_settings.model_copy(
             update={"upstream_commit": expected_upstream_commit}
         )

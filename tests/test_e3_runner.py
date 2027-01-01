@@ -581,6 +581,61 @@ def test_verify_all_e0_baselines_present_checks_all_four_folders_and_files(tmp_p
         verify_all_e0_baselines_present(tmp_path / "no_such_e0_dir")
 
 
+def test_uninitialized_submodule_and_cross_platform_question_file_provenance(tmp_path, monkeypatch):
+    """Simulate CI (actions/checkout@v4 without submodules) where upstream_commit() walks up
+    to the parent repo HEAD instead of returning the submodule SHA."""
+    ws = _setup_synthetic_workspace(tmp_path, per_task=2)
+    spec = spec_by_id("timeomni_id_half")
+    empty_upstream = tmp_path / "empty_submodule"
+    empty_upstream.mkdir()
+    cfg = load_e3_config(
+        spec,
+        raw_dir=ws["raw_dir"],
+        question_dir=ws["question_dir"],
+        splits_dir=ws["splits_dir"],
+        output_dir=ws["output_dir"],
+        extra_overrides=[
+            "data.per_task_split=2",
+            f"upstream.dir={empty_upstream.as_posix()}",
+        ],
+    )
+    e0_run = load_e0_baseline_run(spec, e0_dir=ws["e0_dir"])
+    rdir = _materialize_run(ws, spec, per_task=2, n_written=8, write_scores=True)
+
+    # Simulate upstream.upstream_commit returning the parent repo SHA when submodule is empty.
+    from timeomni_t3.common import upstream as upstream_mod
+
+    parent_sha = "50398a4ca8b0d6a3573ff7b111ffb012e72e70e5"
+    monkeypatch.setattr(upstream_mod, "upstream_commit", lambda _cfg: parent_sha)
+    monkeypatch.setattr(e3_runner, "upstream_commit", lambda _cfg: parent_sha)
+
+    # 1. With uninitialized submodule (no .git inside), valid run.json (b0f8aca...) still passes.
+    rep = verify_completed_run(cfg, spec, require_scores=True, e0_run=e0_run)
+    assert rep.n_questions == 8 and rep.batch_size == 8
+
+    # 2. Cross-platform Windows backslash question_file in run.json still verifies cleanly.
+    run_json = rdir / RUN_FILE
+    saved_run = run_json.read_text(encoding="utf-8")
+    obj = json.loads(saved_run)
+    obj["question_file"] = r"data\questions\\" + Path(obj["question_file"]).name
+    run_json.write_text(json.dumps(obj, indent=2), encoding="utf-8")
+    rep_win = verify_completed_run(cfg, spec, require_scores=True, e0_run=e0_run)
+    assert rep_win.n_questions == 8
+
+    # 3. Wrong upstream_commit in run.json is STILL rejected even when submodule is uninitialized.
+    obj_bad = json.loads(saved_run)
+    obj_bad["upstream_commit"] = parent_sha
+    run_json.write_text(json.dumps(obj_bad, indent=2), encoding="utf-8")
+    with pytest.raises(E3ValidationError, match="upstream_commit"):
+        check_resume_safety(cfg, spec, e0_run=e0_run)
+
+    # 4. Initialized submodule (.git exists) at a wrong commit is rejected.
+    run_json.write_text(saved_run, encoding="utf-8")
+    (empty_upstream / ".git").write_text("gitdir: ../.git/modules/fake\n", encoding="utf-8")
+    with pytest.raises(E3ValidationError, match="checked-out upstream submodule commit"):
+        check_resume_safety(cfg, spec, e0_run=e0_run)
+
+
 def test_verify_completed_run_catches_stale_scores_and_passes_when_valid(tmp_path):
     ws = _setup_synthetic_workspace(tmp_path, per_task=2)
     spec = spec_by_id("qwen_ood_all")
