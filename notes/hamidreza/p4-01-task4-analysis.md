@@ -31,7 +31,7 @@ Accuracy on valid answers / success rate, %. Every question has four options, so
 - Qwen is close to chance (25 %) in both splits; both intervals include it. This does not show that it guesses.
 - **Price rule:** Qwen picks an option that charges at peak or discharges off-peak in 20 of 188 (ID) and 38 of 273 (OOD) questions, TimeOmni-1 in 0 and 4. A random pick would do so in about 22 %.
 - **Calculation:** a text search finds a written sum (`a + b = c`) in 0 and 2 of Qwen's answers, and in 180 and 237 of TimeOmni-1's. Qwen mostly says in words whether an option fits the price hours.
-- **Hours:** the text check finds no span in Qwen's answers, but this is not a result. The labels below show that it misses answers that describe two hours as a whole period in words. So its counts for Qwen are not reported, and the two models are not compared on this error.
+- **Hours:** the text check finds one span in Qwen's answers (`35_decision_making_test`, OOD: hours 16 to 19 named for `{16,19}`), but this count is not a result. The labels below show that the check misses answers that describe two hours as a whole period in words. So its counts for Qwen are not reported, and the two models are not compared on this error.
 
 ## Breakdowns
 
@@ -72,7 +72,18 @@ These checks were designed after reading some answers, so they are descriptive.
 | an hour substituted | 2 (1.1 %) | 50.0 | 1 (0.4 %) | 0.0 |
 | calculation not readable | 3 (1.6 %) | 100 | 37 (13.6 %) | 81.1 |
 
-It appears in 67 of 104 wrong answers (ID) and 76 of 107 (OOD). In 32 and 41 of these, the exact hours with the model's own loads give the gold option; in 35 and 33 they do not, and in 2 OOD answers the loads are not readable. A span means that every hour from the first to the last listed one is counted. Three answers instead replace one listed hour with its neighbour, for example 16,17 for 16,18 (`85` and `172` ID, `76` OOD); they are counted separately. The check describes the hours an answer writes, not the energy the battery could deliver.
+These two groups can't be compared directly. An option such as `{15,16}` has no hour in between, so it can never be read as a span, and the model is right much more often with these options (ID 46 of 65, OOD 148 of 164). Only the chosen options with a gap between the two hours:
+
+| chosen options with a gap | ID n | ID acc. | OOD n | OOD acc. |
+|---|---:|---:|---:|---:|
+| read as a span | 93 (75.6 %) | 28.0 | 83 (76.1 %) | 8.4 |
+| read as listed | 27 (22.0 %) | 37.0 | 15 (13.8 %) | 53.3 |
+| an hour substituted | 2 (1.6 %) | 50.0 | 1 (0.9 %) | 0.0 |
+| calculation not readable | 1 (0.8 %) | 100 | 10 (9.2 %) | 30.0 |
+
+The model reads about three of four such options as a span, in both splits. On ID the accuracy differs little between the two readings (28.0 and 37.0 %). On OOD the difference is large (8.4 and 53.3 %), but only 15 answers read the hours as listed.
+
+The span reading appears in 67 of 104 wrong answers (ID) and 76 of 107 (OOD). In 32 and 41 of these, the exact hours with the model's own loads give the gold option; in 35 and 33 they do not, and in 2 OOD answers the loads are not readable. A span means that every hour from the first to the last listed one is counted. Three answers instead replace one listed hour with its neighbour, for example 16,17 for 16,18 (`85` and `172` ID, `76` OOD); they are counted separately. The check describes the hours an answer writes, not the energy the battery could deliver.
 
 **2. Loads are often copied wrongly.** The loads written for the peak hours differ from the forecast method the answer uses (last day, or the larger of the two days) in 106 of 188 (ID) and 144 of 273 (OOD) answers. In 52 and 77 of these, they are the right values moved by exactly one hour. The link to accuracy is weak on ID: 44.3 % with wrong loads and 43.0 % with right ones (OOD: 56.2 % and 66.4 %).
 
@@ -207,8 +218,8 @@ The counts describe this sample of wrong answers, not the full test set.
 
 ## Possible causes (not tested)
 
-- **Span reading may explain part of the distance to the rule.** We see an association, not an effect. A test would write the hours in a form that can't be read as a span and run the same questions again.
-- **OOD may be easier rather than better generalised.** The average rule is also 14.4 points better on OOD, and span reading is less frequent there.
+- **Span reading may explain part of the distance to the rule.** We see an association, not an effect, and on ID it is weak once only options with a gap are compared. A test would write the hours in a form that can't be read as a span and run the same questions again.
+- **OOD may be easier rather than better generalised.** The average rule is also 14.4 points better on OOD. The model also chooses fewer options with a gap there (109 of 273, ID 123 of 188); among these, span reading is equally frequent (76 %).
 - **Some errors may come from the forecast itself**, because the gold answer depends on a day the question does not show.
 
 ## Limits
@@ -218,12 +229,13 @@ The counts describe this sample of wrong answers, not the full test set.
 - **Qwen labels:** All 66 cases were individually read, manually evaluated, and verified by a single human reviewer. Pre-filled labels with a quote from the answer were visible during the review, and the reviewer kept all of them. This may have influenced the decisions. It is a manual review, not an independent annotation: there was no second annotator, so no agreement between annotators is given, and the labels are not an independent test of the text check.
 - The wrong answers were labelled with the gold answer visible. Eight of the 30 are marked as borderline in their notes.
 - The labels for the hours count a period named in words; the instructions asked for an amount. With the strict rule, several "whole period" labels would be "only repeated". The main reasons would not change.
+- **Ranges such as "15-17":** a plain range from the first to the last listed hour is labelled "whole period" in OOD `261`, but "only repeated" in OOD `250` and `96`, and in three of the 36 other answers (ID `165`, OOD `128` and `213`). The labels are kept as recorded. Counting `250` and `96` as a whole period would give 18 "only repeated" and 9 "whole period" instead of 20 and 7, with the same main reasons.
 - **TimeOmni-1 labels:** the labels were pre-filled from the recomputed totals, and one reviewer checked and kept them. No agreement figure is given here either.
 - The rule ignores battery limits and does not compute an optimal schedule. It is a diagnostic, not a baseline model.
 
 ## Run details of the Qwen runs
 
-`run.json` has the settings (batch size 32, 16,384 tokens), but no model revision, software versions, GPU or session. From the notebook's session log, Parsa reports (#37): NVIDIA L4, repo commit `9d3dff5`, Python 3.13.18, vLLM 0.35.0, torch 2.14.0, transformers 5.24.1. Model revision: not recorded; Parsa names `a09a354` as the likely one (not confirmed). A resume is unlikely, but not recorded.
+`run.json` has the settings (batch size 32, 16,384 tokens), but no model revision, software versions, GPU or session. From the notebook's session log, Parsa reports (#37): NVIDIA L4, repo commit `9d3dff5`, Python 3.13.18, vLLM 0.35.0, torch 2.14.0, transformers 5.24.1. Model revision: not recorded; Parsa names `a09a354` as the likely one (not confirmed). Start time plus run time matches the time `run.json` was saved within 15 seconds in both runs (reported by Parsa), so a resume is unlikely, but it is not recorded.
 
 ## How to reproduce
 
@@ -233,4 +245,11 @@ python -m timeomni_t3.hamidreza.task4_analysis --config configs/e0_reproduction.
 
 This writes the scores and breakdowns. It needs the scored run folders in `outputs/E0_reproduction/` and does not change the scores. The script is in PR #63, not yet on `main`.
 
-The answer checks of TimeOmni-1 and the comparison of both models (McNemar, price rule, written sums) come from scripts that are not in the repository yet. They follow in a separate PR.
+```bash
+python -m timeomni_t3.hamidreza.task4_errors --config configs/e0_reproduction.yaml --set "model.names=[timeomni-1-7b]"
+python -m timeomni_t3.hamidreza.task4_compare --config configs/e0_reproduction.yaml
+```
+
+These write the answer checks of TimeOmni-1 and the comparison of both models (McNemar, price rule, written sums). The scripts are in PR #87, which needs #63 first.
+
+**Not in the repository:** the version of the text check used for Qwen, with the groups "restated only", "listed" and "uncertain". The agreement figures 23 of 26 and 19 of 28 can therefore not be recomputed from the repository. They only show why no hour counts are reported for Qwen; no other result uses them.

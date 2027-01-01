@@ -22,6 +22,19 @@ Written by `python -m timeomni_t3.hamidreza.task4_errors`. Descriptive checks, d
 | timeomni-1-7b/ood | an hour substituted | 1 | 0.4 | 0.0 |
 | timeomni-1-7b/ood | not readable | 37 | 13.6 | 81.1 |
 
+## Discharge hours, only chosen options with a gap between the hours
+
+| run | group | n | share % | accuracy % |
+|---|---|---|---|---|
+| timeomni-1-7b/id | read as a span | 93 | 75.6 | 28.0 |
+| timeomni-1-7b/id | read as listed | 27 | 22.0 | 37.0 |
+| timeomni-1-7b/id | an hour substituted | 2 | 1.6 | 50.0 |
+| timeomni-1-7b/id | not readable | 1 | 0.8 | 100.0 |
+| timeomni-1-7b/ood | read as a span | 83 | 76.1 | 8.4 |
+| timeomni-1-7b/ood | read as listed | 15 | 13.8 | 53.3 |
+| timeomni-1-7b/ood | an hour substituted | 1 | 0.9 | 0.0 |
+| timeomni-1-7b/ood | not readable | 10 | 9.2 | 30.0 |
+
 ## Loads written for the peak hours
 
 | run | group | n | share % | accuracy % |
