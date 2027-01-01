@@ -18,7 +18,7 @@ TRANSFORMS: dict[str, str] = {
 CONVERTERS: dict[str, str] = {
     "tsaqa": "timeomni_t3.nioosha.tsaqa:convert",  # Nioosha
     "tsrbench": "timeomni_t3.parsa.tsrbench:convert",  # Parsa
-    "chatts": "timeomni_t3.erfaneh.chatts:convert",  # Erfaneh
+    "chattime_tsqa": "timeomni_t3.erfaneh.chattime_tsqa:convert",  # Erfaneh
     "mmts_bench": "timeomni_t3.hamidreza.mmts_bench:convert",  # Hamidreza
 }
 

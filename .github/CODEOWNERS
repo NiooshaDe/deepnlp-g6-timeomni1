@@ -30,13 +30,13 @@
 /configs/e2_no_numbers.yaml                     @parsatimi
 /configs/e6_tsrbench.yaml                       @parsatimi
 
-# Erfaneh: stratified sample, remove the context, ChatTS
+# Erfaneh: stratified sample, remove the context, ChatTime TSQA
 /src/timeomni_t3/erfaneh/                       @ErfanehBesharatiyan
 /src/timeomni_t3/shared/sampler.py              @ErfanehBesharatiyan
 /data/splits/                                   @ErfanehBesharatiyan
 /notes/erfaneh/                                 @ErfanehBesharatiyan
 /configs/e3_no_context.yaml                     @ErfanehBesharatiyan
-/configs/e7_chatts.yaml                         @ErfanehBesharatiyan
+/configs/e7_chattime_tsqa.yaml                  @ErfanehBesharatiyan
 
 # Hamidreza: shuffle the time order, MMTS-Bench, Colab demo
 /src/timeomni_t3/hamidreza/                     @Hamidrezatahmasbifar

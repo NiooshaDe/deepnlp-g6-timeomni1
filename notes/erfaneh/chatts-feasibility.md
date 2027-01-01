@@ -1,6 +1,6 @@
 # P3-05 · Extension B Feasibility Check: ChatTS Evaluation Datasets
 
-**Issue:** `#33` · **Owner:** Erfaneh · **Verdict:** **NO-GO (ChatTS)** *(initial `Time-MQA` backup recommendation superseded; see [`e7-benchmark-selection.md`](e7-benchmark-selection.md) — current preferred replacement: **`ChatTime TSQA`**, **Conditional GO** pending approval)*
+**Issue:** `#33` · **Owner:** Erfaneh · **Verdict:** **NO-GO (ChatTS)** *(initial `Time-MQA` backup recommendation superseded; see [`e7-benchmark-selection.md`](e7-benchmark-selection.md) — E7 replacement: **`ChatTime TSQA`**, **Approved by the team**; technical implementation and registration PR tracked in `PR #75`)*
 
 ## 1. Official Sources, Availability & Licenses
 
@@ -73,7 +73,7 @@ Preliminary regex matching found `0/559` native lettered (`A./B./C.`) MCQs, whil
 | **`TimeSeriesExamAgent`** ([arXiv:2604.10291](https://arxiv.org/abs/2604.10291)) | [magwiazda/TimeSeriesExamAgent](https://github.com/magwiazda/TimeSeriesExamAgent) | No root `LICENSE` in repo; paper CC BY 4.0 | **Exam-generation pipeline only** (no static pre-built exam dataset found; requires paid LLM APIs + raw `ptbxl`/`mitbih`/`yfinance`) | Blocked as a static benchmark | Linked static dataset ([AutonLab/TimeSeriesExam1](https://huggingface.co/datasets/AutonLab/TimeSeriesExam1)) is the **excluded** `TimeSeriesExam` (already evaluated in TimeOmni-1 Appendix K). |
 
 ### Superseded Backup Recommendation & Current Status
-This note's initial conditional recommendation of **`Time-MQA` (`Time-MQA/TSQA`, MCQA subset)** has been **superseded** by subsequent feasibility investigations covering `Time-MQA`, `TSAIA`, `TimeSeriesExamAgent`, and four additional external candidates. The full consolidated assessment and decision rationale are documented in **[`e7-benchmark-selection.md`](e7-benchmark-selection.md)**. The current preferred E7 replacement is **`ChatTime TSQA` (`ChengsenWang/TSQA`)**, under a **Conditional GO** pending team approval and the next consultation with Ali Yassine (date to be set).
+This note's initial conditional recommendation of **`Time-MQA` (`Time-MQA/TSQA`, MCQA subset)** has been **superseded** by subsequent feasibility investigations covering `Time-MQA`, `TSAIA`, `TimeSeriesExamAgent`, and four additional external candidates. The full consolidated assessment and decision rationale are documented in **[`e7-benchmark-selection.md`](e7-benchmark-selection.md)**. The E7 replacement is **`ChatTime TSQA` (`ChengsenWang/TSQA`)**, **Approved by the team** (with technical implementation and shared benchmark registration reviewed separately in `PR #75`).
 
 ---
 
